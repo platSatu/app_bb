@@ -21,11 +21,14 @@ class SocialInboxSetting extends Model
     /** Platform yang boleh dibalas AI otomatis. WhatsApp tetap memakai bot WhatsApp yang sudah ada. */
     public const AI_PLATFORMS = ['instagram', 'facebook', 'youtube'];
 
-    public const DEFAULT_INSTRUCTIONS = "Kamu admin sosial media bizbos (app.bizbos.id), aplikasi untuk tempat kursus, bimbel, studio, dan usaha kecil: jadwal kelas, tagihan & link bayar, pengingat WhatsApp, Pages, tiket event.\n"
-        ."bizbos bisa dicoba gratis di app.bizbos.id dan ada demo online 15 menit gratis.\n"
-        .'Jangan menyebut harga, diskon, atau janji yang tidak tertulis di sini.';
+    /** Gaya & arahan tambahan dari admin. Fakta produk (paket, harga, FAQ, fitur, catatan) ada di Basis Pengetahuan. */
+    public const DEFAULT_INSTRUCTIONS = "Ramah, sabar, dan to the point seperti admin yang paham produknya. Panggil lawan bicara \"Kak\".\n"
+        ."Tujuan: membantu calon pengguna paham manfaat bizbos untuk usahanya, lalu mengajak mencoba gratis di app.bizbos.id.\n"
+        .'Kalau orangnya ragu, tawarkan bantuan langkah demi langkah, jangan memaksa.';
 
-    protected $fillable = ['ai_mode', 'ai_platforms', 'ai_instructions', 'ai_max_per_hour', 'updated_by'];
+    public const DEFAULT_PERSONA = 'Bizbos';
+
+    protected $fillable = ['ai_mode', 'ai_platforms', 'ai_instructions', 'ai_max_per_hour', 'persona_name', 'ai_provider_id', 'ai_model', 'comment_prices', 'wa_enabled', 'updated_by'];
 
     protected $hidden = ['webhook_verify_token'];
 
@@ -34,6 +37,8 @@ class SocialInboxSetting extends Model
         return [
             'ai_platforms' => 'array',
             'ai_max_per_hour' => 'integer',
+            'comment_prices' => 'boolean',
+            'wa_enabled' => 'boolean',
             'webhook_verify_token' => 'encrypted',
         ];
     }
@@ -57,6 +62,16 @@ class SocialInboxSetting extends Model
     public function autoFor(string $platform): bool
     {
         return $this->ai_mode === 'auto' && in_array($platform, (array) $this->ai_platforms, true);
+    }
+
+    public function provider(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(AiProvider::class, 'ai_provider_id');
+    }
+
+    public function personaName(): string
+    {
+        return trim((string) $this->persona_name) ?: self::DEFAULT_PERSONA;
     }
 
     public function aiEnabled(): bool

@@ -98,7 +98,7 @@ class InboxController extends Controller
     public function draft(SocialThread $thread, SocialAgent $agent): JsonResponse
     {
         if (! SocialInboxSetting::current()->aiEnabled()) {
-            return response()->json(['message' => 'Aktifkan AI (mode Draf atau Otomatis) di Pengaturan Inbox dulu.'], 422);
+            return response()->json(['message' => 'Aktifkan AI (mode Draf atau Otomatis) di Tools › Inbox › Agent Bizbos dulu.'], 422);
         }
 
         try {
@@ -136,27 +136,6 @@ class InboxController extends Controller
             ($changes['status'] ?? null) === 'done' => 'Percakapan ditandai selesai.',
             default => 'Percakapan dibuka lagi.',
         });
-    }
-
-    public function settings(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'ai_mode' => ['required', Rule::in(array_keys(SocialInboxSetting::AI_MODES))],
-            'ai_platforms' => ['nullable', 'array'],
-            'ai_platforms.*' => [Rule::in(SocialInboxSetting::AI_PLATFORMS)],
-            'ai_instructions' => ['nullable', 'string', 'max:5000'],
-            'ai_max_per_hour' => ['required', 'integer', 'min:1', 'max:200'],
-        ], [], ['ai_instructions' => 'Info untuk AI', 'ai_max_per_hour' => 'Batas balasan AI per jam']);
-
-        SocialInboxSetting::current()->fill([
-            'ai_mode' => $data['ai_mode'],
-            'ai_platforms' => array_values(array_unique($data['ai_platforms'] ?? [])),
-            'ai_instructions' => filled($data['ai_instructions'] ?? null) ? trim($data['ai_instructions']) : SocialInboxSetting::DEFAULT_INSTRUCTIONS,
-            'ai_max_per_hour' => $data['ai_max_per_hour'],
-            'updated_by' => $request->user()->getKey(),
-        ])->save();
-
-        return back()->with('success', 'Pengaturan Inbox disimpan.');
     }
 
     /** Daftarkan Page (dan Instagram yang terhubung) ke webhook app Meta. */

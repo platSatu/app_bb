@@ -1,0 +1,204 @@
+<?php
+
+namespace App\Services\Agent;
+
+use App\Jobs\AgentWhatsAppReply;
+use App\Models\AiUnanswered;
+use App\Models\SocialInboxSetting;
+use App\Models\UserBranch;
+use App\Models\WaChat;
+use App\Models\WaMessage;
+use App\Services\WhatsApp\Bot\BotReply;
+use App\Services\WhatsApp\Bot\BotRouter;
+use App\Services\WhatsApp\WaGateway;
+use Illuminate\Support\Facades\Cache;
+use Throwable;
+
+/**
+ * Agent Bizbos di WhatsApp: langkah terakhir BotRouter, hanya untuk nomor di branch milik superadmin.
+ *
+ * Alur:
+ *  1. BotRouter sudah melewati semua pengaman lama (STOP, dipegang admin, batas balasan) dan tidak ada
+ *     Flow / Auto Reply / AI Bot yang menjawab -> claim() mengantrekan balasan dengan jeda wajar.
+ *  2. respond() (job) mengecek ulang: masih belum dibalas, tidak ada pesan baru yang lebih akhir, lalu
+ *     tandai dibaca, minta jawaban ke BizbosBrain, dan kirim lewat BotRouter::nudge() (pengaman lama dicek lagi).
+ *  3. Diserahkan ke admin -> satu pesan sopan, bot dijeda di chat itu, pertanyaan masuk "Belum terjawab".
+ * Nomor customer: claim() langsung null, jadi jalur bot customer tidak berubah.
+ */
+class WhatsAppAgent
+{
+    private const HISTORY = 14;
+
+    private const HANDOFF_MINUTES = 180;
+
+    /** Setelah admin membalas sendiri, agent diam selama ini di chat itu (bot biasa hanya 5 menit). */
+    private const HUMAN_HOLD_HOURS = 12;
+
+    public const HANDOFF_TEXT = 'Baik Kak, untuk yang ini saya sambungkan ke tim bizbos ya 🙏 Mohon ditunggu sebentar.';
+
+    private const SENSITIVE = '/\b(refund|uang\s*kembali|komplain|keluhan|kecewa|penipu\w*|tipu|ditipu|lapor\w*|polisi|pengacara|hukum|somasi|marah|batal\w*|hapus\s*akun|password|kata\s*sandi|otp|pin|rekening|ktp|nik)\b/iu';
+
+    public function __construct(private readonly BizbosBrain $brain, private readonly WaGateway $wa) {}
+
+    /** Dipanggil BotRouter. null = bukan urusan agent (nomor customer / agent mati). */
+    public function claim(WaChat $chat, WaMessage $message): ?BotReply
+    {
+        // Cek pertama: nomor customer langsung keluar (hasil disimpan di cache, tanpa membaca pengaturan agent).
+        if (! $this->isOfficialBranch((string) $chat->branch_id) || ! SocialInboxSetting::current()->wa_enabled) {
+            return null;
+        }
+
+        // Admin baru saja membalas sendiri dari HP / Inbox: agent menyingkir lebih lama dari bot biasa.
+        if ($chat->human_replied_at?->gt(now()->subHours(self::HUMAN_HOLD_HOURS))) {
+            return null;
+        }
+
+        // Topik sensitif (komplain, refund, data pribadi) langsung ke admin, tanpa AI. Bukan soal pengetahuan yang kurang,
+        // jadi tidak dicatat di "Belum terjawab".
+        if (preg_match(self::SENSITIVE, (string) $message->body) === 1) {
+            return new BotReply(self::HANDOFF_TEXT, true, self::HANDOFF_MINUTES);
+        }
+
+        // Satu pesan diantrekan sekali saja (job pesan masuk bisa diulang oleh antrean).
+        if (! Cache::add('agent-wa-msg:'.$message->getKey(), true, now()->addDay())) {
+            return new BotReply('');
+        }
+
+        // Jeda seperti orang membaca lalu mengetik. Pesan beruntun: hanya pesan terakhir yang dijawab (dicek di job).
+        AgentWhatsAppReply::dispatch($chat->getKey(), $message->getKey())->delay(now()->addSeconds(random_int(20, 60)));
+
+        return new BotReply(''); // teks kosong = BotRouter tidak mengirim apa-apa sekarang
+    }
+
+    /** Dijalankan job AgentWhatsAppReply. Diam lebih aman daripada salah kirim: error = tidak membalas. */
+    public function respond(string $chatId, string $messageId, BotRouter $router): void
+    {
+        $lock = Cache::lock('agent-wa-chat:'.$chatId, 120);
+
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $chat = WaChat::find($chatId);
+            $message = $chat ? WaMessage::where('chat_id', $chat->getKey())->find($messageId) : null;
+            $setting = SocialInboxSetting::current();
+
+            if (! $chat || ! $message || ! $this->isOfficialBranch((string) $chat->branch_id) || ! $setting->wa_enabled
+                || $chat->human_replied_at?->gt(now()->subHours(self::HUMAN_HOLD_HOURS))) {
+                return;
+            }
+
+            // Sudah ada pesan lain setelah pesan ini (balasan siapa pun, atau pesan baru dari orangnya): job lain yang menangani.
+            $newer = WaMessage::where('chat_id', $chat->getKey())->where('sent_at', '>', $message->sent_at)->exists();
+
+            if ($newer) {
+                return;
+            }
+
+            if (! $this->withinHourlyCap($setting)) {
+                $this->handoff($chat, $router, (string) $message->body);
+
+                return;
+            }
+
+            try {
+                $this->wa->markRead((string) $chat->branch_id, (string) $chat->getKey());
+            } catch (Throwable) {
+                // tanda dibaca hanya pelengkap
+            }
+
+            $result = $this->brain->answer($this->history($chat, $message), ['channel' => 'WhatsApp', 'kind' => 'dm'], 1500);
+
+            if ($result['handoff'] || $result['text'] === null) {
+                $this->handoff($chat, $router, (string) $message->body);
+
+                return;
+            }
+
+            if ($router->nudge($chat->refresh(), $result['text'])) {
+                // Driver cache database tidak membuat kunci saat increment, jadi dibuat dulu.
+                Cache::add($this->hourKey(), 0, now()->addHours(2));
+                Cache::increment($this->hourKey());
+            }
+        } catch (Throwable $e) {
+            report($e);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** Nomor di branch milik superadmin (Bizbos Official). Disimpan sebentar supaya jalur customer tetap ringan. */
+    public function isOfficialBranch(string $branchId): bool
+    {
+        return Cache::remember('agent-wa-official:'.$branchId, now()->addMinutes(10), function () use ($branchId) {
+            $branch = UserBranch::with('user')->find($branchId);
+
+            return (bool) $branch?->user?->isSuperadmin();
+        });
+    }
+
+    private function handoff(WaChat $chat, BotRouter $router, string $question): void
+    {
+        $this->remember($chat, $question);
+
+        if ($router->nudge($chat, self::HANDOFF_TEXT)) {
+            $chat->forceFill(['bot_paused_until' => now()->addMinutes(self::HANDOFF_MINUTES)])->save();
+        }
+    }
+
+    /** Satu catatan "belum terjawab" terbuka per chat WhatsApp. */
+    private function remember(WaChat $chat, string $question): void
+    {
+        $question = trim($question);
+
+        if ($question === '') {
+            return;
+        }
+
+        $open = AiUnanswered::where('wa_chat_id', $chat->getKey())->where('status', 'open')->first()
+            ?? (new AiUnanswered())->forceFill(['wa_chat_id' => $chat->getKey(), 'status' => 'open']);
+
+        $open->forceFill(['channel' => 'whatsapp', 'question' => mb_substr($question, 0, 2000)])->save();
+    }
+
+    private function withinHourlyCap(SocialInboxSetting $setting): bool
+    {
+        return (int) Cache::get($this->hourKey(), 0) < max(1, (int) $setting->ai_max_per_hour);
+    }
+
+    private function hourKey(): string
+    {
+        return 'agent-wa-sent:'.now()->format('YmdH');
+    }
+
+    /** @return list<array{role: 'user'|'assistant', content: string}> berselang-seling, diawali & diakhiri pelanggan. */
+    private function history(WaChat $chat, WaMessage $current): array
+    {
+        $messages = WaMessage::where('chat_id', $chat->getKey())->where('type', 'text')->whereNotNull('body')
+            ->where('sent_at', '<=', $current->sent_at)->latest('sent_at')->limit(self::HISTORY)->get()->reverse();
+
+        $turns = [];
+
+        foreach ($messages as $item) {
+            $role = $item->from_me ? 'assistant' : 'user';
+            $content = mb_substr(trim((string) $item->body), 0, 1500);
+
+            if ($content === '') {
+                continue;
+            }
+
+            if ($turns !== [] && $turns[array_key_last($turns)]['role'] === $role) {
+                $turns[array_key_last($turns)]['content'] .= "\n".$content;
+            } elseif ($turns !== [] || $role === 'user') {
+                $turns[] = ['role' => $role, 'content' => $content];
+            }
+        }
+
+        while ($turns !== [] && $turns[array_key_last($turns)]['role'] !== 'user') {
+            array_pop($turns);
+        }
+
+        return $turns ?: [['role' => 'user', 'content' => (string) $current->body]];
+    }
+}

@@ -5,6 +5,7 @@ namespace App\Services\WhatsApp\Bot;
 use App\Models\WaAutoReply;
 use App\Models\WaChat;
 use App\Models\WaMessage;
+use App\Services\Agent\WhatsAppAgent;
 use App\Services\WhatsApp\Schedule\ScheduleBot;
 use App\Services\WhatsApp\WaGateway;
 use Illuminate\Support\Facades\Cache;
@@ -21,6 +22,7 @@ use Illuminate\Support\Str;
  *   6. kata kunci flow       -> flow dimulai
  *   7. auto reply cocok      -> auto reply
  *   8. AI bot aktif          -> AI menjawab
+ *   9. Agent Bizbos          -> hanya nomor branch milik superadmin (Bizbos Official), kalau diaktifkan
  */
 class BotRouter
 {
@@ -40,7 +42,7 @@ class BotRouter
 
     private const STOP_WORDS = ['stop', 'berhenti', 'unsubscribe'];
 
-    public function __construct(private WaGateway $wa, private FlowEngine $flows, private AiResponder $ai, private ScheduleBot $schedule) {}
+    public function __construct(private WaGateway $wa, private FlowEngine $flows, private AiResponder $ai, private ScheduleBot $schedule, private WhatsAppAgent $agent) {}
 
     public function handle(string $messageId): void
     {
@@ -78,7 +80,8 @@ class BotRouter
             ?? $this->flows->continue($chat, $text)
             ?? $this->flows->start($chat, $text)
             ?? $this->autoReply($chat, $text)
-            ?? $this->ai->reply($chat, $message);
+            ?? $this->ai->reply($chat, $message)
+            ?? $this->agentReply($chat, $message);
 
         if ($reply === null) {
             return;
@@ -151,6 +154,18 @@ class BotRouter
     private function burstKey(WaChat $chat): string
     {
         return 'wa-bot-burst:'.$chat->id;
+    }
+
+    /** Agent Bizbos (langkah terakhir). Error di agent tidak boleh mengganggu jalur bot customer. */
+    private function agentReply(WaChat $chat, WaMessage $message): ?BotReply
+    {
+        try {
+            return $this->agent->claim($chat, $message);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return null;
+        }
     }
 
     /** Urutan cocok: sama persis, diawali, mengandung, lalu "semua pesan". Tiap aturan punya jeda ulang per chat. */

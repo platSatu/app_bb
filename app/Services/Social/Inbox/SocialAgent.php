@@ -2,51 +2,61 @@
 
 namespace App\Services\Social\Inbox;
 
+use App\Models\AiUnanswered;
 use App\Models\SocialInboxSetting;
 use App\Models\SocialMessage;
 use App\Models\SocialThread;
-use App\Services\Ai\AiClient;
+use App\Services\Agent\BizbosBrain;
 use App\Services\Social\SocialException;
 use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 /**
- * Agent AI Tools › Inbox. Pengaman:
+ * Agent Bizbos di Tools › Inbox (sosmed). Jawaban dari BizbosBrain (persona + basis pengetahuan); pengaman di sini:
  *  - hanya membalas percakapan yang dipegang AI (admin membalas = AI berhenti di percakapan itu);
  *  - pesan sensitif (komplain, refund, data pribadi, dll.) atau jawaban yang AI tidak yakin -> ditandai "Butuh admin";
+ *  - pertanyaan yang tidak tercakup pengetahuan dicatat di "Belum terjawab" supaya bisa dijadikan pengetahuan;
  *  - hanya pesan baru (maks FRESH_HOURS jam), sekali per pesan, dan dibatasi jumlah balasan per jam.
  */
 class SocialAgent
 {
     public const FRESH_HOURS = 2;
 
-    /** Jawaban AI ini berarti "serahkan ke admin". */
-    private const HANDOFF = '[ADMIN]';
-
     private const SENSITIVE = '/\b(refund|uang\s*kembali|komplain|keluhan|kecewa|penipu\w*|tipu|ditipu|lapor\w*|polisi|pengacara|hukum|somasi|marah|batal\w*|hapus\s*akun|password|kata\s*sandi|otp|pin|rekening|transfer|ktp|nik)\b/iu';
 
-    public function __construct(private readonly SocialInbox $inbox) {}
+    public function __construct(private readonly SocialInbox $inbox, private readonly BizbosBrain $brain) {}
 
     /** Draf balasan untuk admin (mode draf / tombol "Buat draf AI"). null = AI menyarankan admin yang menjawab. */
     public function draft(SocialThread $thread): ?string
     {
-        $setting = SocialInboxSetting::current();
         $history = $this->history($thread);
-
-        if ($history === []) {
-            return null;
-        }
-
-        $answer = trim(AiClient::make()->chat($this->system($setting, $thread), $history, 500));
-        $answer = trim(preg_replace('/^["“]|["”]$/u', '', $answer));
-
-        if ($answer === '' || str_contains($answer, self::HANDOFF)) {
-            return null;
-        }
-
         $limit = $thread->kind === SocialThread::KIND_DM ? SocialInbox::MAX_DM : SocialInbox::MAX_COMMENT;
 
-        return mb_substr($answer, 0, $limit);
+        $result = $this->brain->answer($history, [
+            'channel' => (string) $thread->account?->platformLabel(),
+            'kind' => $thread->kind === SocialThread::KIND_DM ? 'dm' : 'comment',
+        ], $limit);
+
+        if ($result['handoff']) {
+            $this->rememberUnanswered($thread, $history);
+        }
+
+        return $result['text'];
+    }
+
+    /** Satu catatan "belum terjawab" terbuka per percakapan; pertanyaannya diperbarui ke pesan terakhir. */
+    private function rememberUnanswered(SocialThread $thread, array $history): void
+    {
+        $question = trim((string) ($history[array_key_last($history)]['content'] ?? ''));
+
+        if ($question === '') {
+            return;
+        }
+
+        $open = AiUnanswered::where('social_thread_id', $thread->getKey())->where('status', 'open')->first()
+            ?? (new AiUnanswered())->forceFill(['social_thread_id' => $thread->getKey(), 'status' => 'open']);
+
+        $open->forceFill(['channel' => (string) $thread->account?->platform, 'question' => mb_substr($question, 0, 2000)])->save();
     }
 
     /** Dipanggil job AutoReplySocial. Semua syarat dicek ulang di sini (pengaturan bisa berubah selama antre). */
@@ -150,19 +160,5 @@ class SocialAgent
         }
 
         return $history;
-    }
-
-    private function system(SocialInboxSetting $setting, SocialThread $thread): string
-    {
-        $where = $thread->account?->platformLabel().($thread->kind === SocialThread::KIND_DM ? ' (pesan pribadi)' : ' (balasan komentar publik)');
-
-        return trim((string) ($setting->ai_instructions ?: SocialInboxSetting::DEFAULT_INSTRUCTIONS))."\n\n"
-            ."Kamu membalas di {$where} atas nama akun resmi bizbos.\n"
-            ."Aturan:\n"
-            ."- Bahasa Indonesia santai tapi sopan, singkat (maks 3 kalimat), tanpa markdown.\n"
-            ."- Hanya pakai informasi di atas. Jangan mengarang fitur, harga, diskon, jadwal, atau janji.\n"
-            ."- Jangan pernah meminta password, OTP, PIN, nomor rekening, atau data pribadi.\n"
-            .($thread->kind === SocialThread::KIND_COMMENT ? "- Ini komentar publik: jangan bahas data pribadi; arahkan ke DM atau app.bizbos.id kalau perlu detail.\n" : '')
-            .'- Kalau pertanyaannya komplain, soal pembayaran/akun pribadi, di luar informasi di atas, atau kamu tidak yakin: jawab persis '.self::HANDOFF.' saja.';
     }
 }

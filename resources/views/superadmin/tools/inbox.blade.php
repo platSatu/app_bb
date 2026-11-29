@@ -6,7 +6,6 @@
 @php
     use App\Http\Controllers\Superadmin\Tools\InboxController;
     use App\Models\SocialAccount;
-    use App\Models\SocialInboxSetting;
 
     $webhookUrl = url('/api/webhooks/meta');
     $metaPages = $accounts->where('platform', 'facebook');
@@ -17,6 +16,8 @@
     @if ($errors->any())
         <div class="alert alert-danger"><i class="ri-error-warning-line"></i> {{ $errors->first() }}</div>
     @endif
+
+    @include('superadmin.tools._inbox-tabs', ['active' => 'inbox'])
 
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Channel">
@@ -99,49 +100,6 @@
     <div class="small text-muted mb-3">
         <i class="ri-information-line"></i>
         Chat WhatsApp {{ $hasWhatsapp ? 'dari nomor branch superadmin dibuka & dibalas di Device & Inbox WhatsApp (bot WhatsApp yang sudah ada tetap berjalan seperti biasa).' : 'tampil di sini setelah superadmin punya branch dengan paket WhatsApp aktif (php artisan whatsapp:superadmin-branch).' }}
-    </div>
-
-    {{-- Pengaturan AI --}}
-    <div class="card mb-3">
-        <div class="card-body">
-            <h6 class="mb-3"><i class="ri-robot-2-line"></i> Agent AI Inbox</h6>
-            <form method="POST" action="{{ route('superadmin.tools.inbox.settings') }}" class="row g-3">
-                @csrf
-                @method('PUT')
-                <div class="col-12 col-lg-4">
-                    <label class="form-label small text-muted mb-1">Mode AI</label>
-                    @foreach (SocialInboxSetting::AI_MODES as $mode => $label)
-                        <div class="form-check">
-                            <input class="form-check-input" type="radio" name="ai_mode" id="ai-{{ $mode }}" value="{{ $mode }}" @checked(old('ai_mode', $setting->ai_mode) === $mode)>
-                            <label class="form-check-label small" for="ai-{{ $mode }}">{{ $label }}</label>
-                        </div>
-                    @endforeach
-
-                    <label class="form-label small text-muted mb-1 mt-3">Platform yang dibalas AI otomatis</label>
-                    @foreach (SocialInboxSetting::AI_PLATFORMS as $platform)
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="ai_platforms[]" id="aip-{{ $platform }}" value="{{ $platform }}" @checked(in_array($platform, old('ai_platforms', (array) $setting->ai_platforms), true))>
-                            <label class="form-check-label small" for="aip-{{ $platform }}"><i class="{{ SocialAccount::PLATFORMS[$platform][1] }}" style="color: {{ SocialAccount::PLATFORMS[$platform][2] }}"></i> {{ SocialAccount::PLATFORMS[$platform][0] }}</label>
-                        </div>
-                    @endforeach
-
-                    <label class="form-label small text-muted mb-1 mt-3" for="ai-max">Batas balasan AI per jam</label>
-                    <input type="number" name="ai_max_per_hour" id="ai-max" min="1" max="200" class="form-control form-control-sm" style="max-width: 120px" value="{{ old('ai_max_per_hour', $setting->ai_max_per_hour) }}" required>
-                </div>
-                <div class="col-12 col-lg-8">
-                    <label class="form-label small text-muted mb-1" for="ai-info">Info untuk AI (AI hanya menjawab berdasarkan teks ini)</label>
-                    <textarea name="ai_instructions" id="ai-info" rows="8" maxlength="5000" class="form-control form-control-sm">{{ old('ai_instructions', $setting->ai_instructions) }}</textarea>
-                    <ul class="small text-muted mt-2 mb-0 ps-3">
-                        <li>AI tidak membalas percakapan yang sedang dipegang admin. Begitu admin membalas, AI berhenti di percakapan itu.</li>
-                        <li>Komplain, refund, pembayaran, data pribadi, atau pertanyaan di luar info di atas: AI tidak menjawab, percakapan ditandai <b>Butuh admin</b>.</li>
-                        <li>AI hanya membalas pesan baru (maks {{ \App\Services\Social\Inbox\SocialAgent::FRESH_HOURS }} jam). DM Instagram/Facebook hanya bisa dibalas dalam 24 jam (aturan Meta).</li>
-                    </ul>
-                </div>
-                <div class="col-12">
-                    <button type="submit" class="btn btn-sm btn-primary"><i class="ri-save-line"></i> Simpan pengaturan</button>
-                </div>
-            </form>
-        </div>
     </div>
 
     {{-- Sambungan --}}

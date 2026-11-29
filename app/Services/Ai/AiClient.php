@@ -70,6 +70,48 @@ class AiClient
         return $text;
     }
 
+    /**
+     * Percakapan dengan system prompt dua bagian (dipakai Agent Bizbos):
+     * $stable = bagian yang sama di setiap balasan (persona + basis pengetahuan), $dynamic = aturan untuk pesan ini.
+     * Anthropic resmi: $stable ditandai cache_control (prompt caching), jadi balasan berikutnya jauh lebih murah.
+     * Penyedia lain: digabung jadi satu system prompt lewat chat() seperti biasa. complete()/chat() tidak berubah.
+     *
+     * @param  array<int, array{role: 'user'|'assistant', content: string}>  $messages
+     */
+    public function chatCached(string $stable, string $dynamic, array $messages, int $maxTokens = 400): string
+    {
+        if ($this->provider->driver !== 'anthropic') {
+            return $this->chat(trim($stable."\n\n".$dynamic), $messages, $maxTokens);
+        }
+
+        try {
+            $response = Http::timeout(30)->withHeaders([
+                'x-api-key' => $this->provider->api_key,
+                'anthropic-version' => '2023-06-01',
+            ])->post($this->provider->baseUrl().'/messages', [
+                'model' => $this->modelId(),
+                'max_tokens' => $maxTokens,
+                'system' => array_values(array_filter([
+                    ['type' => 'text', 'text' => $stable, 'cache_control' => ['type' => 'ephemeral']],
+                    trim($dynamic) !== '' ? ['type' => 'text', 'text' => $dynamic] : null,
+                ])),
+                'messages' => $messages,
+            ]);
+        } catch (Throwable $e) {
+            report($e);
+
+            throw new RuntimeException('Layanan AI sedang tidak bisa dihubungi. Coba lagi sebentar lagi.');
+        }
+
+        $text = trim($this->text($response, 'anthropic'));
+
+        if ($text === '') {
+            throw new RuntimeException('AI tidak memberikan jawaban.');
+        }
+
+        return $text;
+    }
+
     private function send(string $system, array $messages, int $maxTokens, bool $json, int $timeout): string
     {
         $driver = $this->provider->driver;
