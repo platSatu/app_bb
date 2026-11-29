@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Superadmin\Tools;
 
 use App\Http\Controllers\Controller;
+use App\Models\Prospect;
 use App\Models\SocialAccount;
 use App\Models\SocialInboxSetting;
 use App\Models\SocialThread;
@@ -182,17 +183,21 @@ class InboxController extends Controller
 
         $devices = WaDevice::whereIn('branch_id', $branchIds)->pluck('name', 'id');
 
-        return WaChat::whereIn('device_id', $devices->keys())->where('is_group', false)->whereNotNull('last_message_at')
+        $chats = WaChat::whereIn('device_id', $devices->keys())->where('is_group', false)->whereNotNull('last_message_at')
             ->when($filter === 'unread', fn ($query) => $query->where('unread_count', '>', 0))
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', '%'.addcslashes($q, '%_\\').'%')
                 ->orWhere('phone', 'like', '%'.addcslashes(preg_replace('/\D/', '', $q) ?: $q, '%_\\').'%')))
-            ->orderByDesc('last_message_at')->limit(self::LIST_LIMIT)->get()
-            ->map(fn (WaChat $chat) => [
+            ->orderByDesc('last_message_at')->limit(self::LIST_LIMIT)->get();
+
+        // Chat dengan prospek yang disapa agent: label "Prospek" + tahapnya.
+        $prospects = Prospect::whereIn('wa_chat_id', $chats->modelKeys())->get(['id', 'wa_chat_id', 'wa_status'])->keyBy('wa_chat_id');
+
+        return $chats->map(fn (WaChat $chat) => [
                 'channel' => 'whatsapp',
                 'label' => 'WhatsApp',
                 'icon' => 'ri-whatsapp-line',
                 'color' => '#25D366',
-                'kind' => 'Chat',
+                'kind' => ($prospect = $prospects->get($chat->getKey())) ? 'Prospek · '.str_replace('WA: ', '', (string) $prospect->waLabel()) : 'Chat',
                 'name' => $chat->displayName(),
                 'account' => (string) ($devices[$chat->device_id] ?? ''),
                 'preview' => (string) $chat->last_message_preview,

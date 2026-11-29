@@ -27,6 +27,22 @@ class Prospect extends Model
         'unsubscribed' => ['Email: berhenti', 'bg-danger-subtle text-danger'],
     ];
 
+    /** Sapaan WhatsApp dari Agent Bizbos (Tools › Inbox › Antrean Sapa). Diubah lewat forceFill, tidak lewat $fillable. */
+    public const WA_STATUSES = [
+        'queued' => ['WA: antre', 'bg-primary-subtle text-primary'],
+        'greeted' => ['WA: disapa', 'bg-info-subtle text-info'],
+        'followed' => ['WA: disapa ulang', 'bg-info-subtle text-info'],
+        'replied' => ['WA: membalas', 'bg-warning-subtle text-warning'],
+        'interested' => ['WA: tertarik', 'bg-warning text-dark'],
+        'customer' => ['WA: deal', 'bg-success-subtle text-success'],
+        'rejected' => ['WA: menolak', 'bg-secondary-subtle text-secondary'],
+        'invalid' => ['WA: bukan WhatsApp', 'bg-secondary-subtle text-secondary'],
+        'skipped' => ['WA: sudah pernah chat', 'bg-secondary-subtle text-secondary'],
+    ];
+
+    /** Status yang masih menunggu atau sedang disapa agent (belum ada balasan). */
+    public const WA_ACTIVE = ['queued', 'greeted', 'followed'];
+
     /** Batas baris per file import (pemakaian memori saat membaca Excel). */
     public const IMPORT_MAX_ROWS = 5000;
 
@@ -38,7 +54,8 @@ class Prospect extends Model
 
     protected function casts(): array
     {
-        return ['rating' => 'float', 'rating_count' => 'integer', 'lat' => 'float', 'lon' => 'float', 'is_closed' => 'boolean', 'contacted_at' => 'datetime'];
+        return ['rating' => 'float', 'rating_count' => 'integer', 'lat' => 'float', 'lon' => 'float', 'is_closed' => 'boolean', 'contacted_at' => 'datetime',
+            'wa_excluded' => 'boolean', 'wa_queued_at' => 'datetime', 'wa_greeted_at' => 'datetime', 'wa_followed_at' => 'datetime', 'wa_replied_at' => 'datetime'];
     }
 
     /**
@@ -140,5 +157,32 @@ class Prospect extends Model
     public function statusBadge(): string
     {
         return self::STATUSES[$this->status][1] ?? 'bg-light text-dark';
+    }
+
+    /**
+     * Nomor HP WhatsApp (62...) untuk disapa: kolom WhatsApp dulu, lalu Telepon. Telepon rumah/kantor (bukan 08 / 628)
+     * dan nomor yang panjangnya tidak wajar dianggap bukan WhatsApp -> null.
+     */
+    public static function mobileNumber(?string ...$candidates): ?string
+    {
+        foreach ($candidates as $candidate) {
+            $number = User::normalizePhone($candidate);
+
+            if (preg_match('/^628[1-9]\d{7,11}$/', $number)) {
+                return $number;
+            }
+        }
+
+        return null;
+    }
+
+    public function waLabel(): ?string
+    {
+        return self::WA_STATUSES[$this->wa_status][0] ?? null;
+    }
+
+    public function waBadge(): string
+    {
+        return self::WA_STATUSES[$this->wa_status][1] ?? 'bg-light text-dark';
     }
 }

@@ -38,7 +38,7 @@ class WhatsAppAgent
 
     private const SENSITIVE = '/\b(refund|uang\s*kembali|komplain|keluhan|kecewa|penipu\w*|tipu|ditipu|lapor\w*|polisi|pengacara|hukum|somasi|marah|batal\w*|hapus\s*akun|password|kata\s*sandi|otp|pin|rekening|ktp|nik)\b/iu';
 
-    public function __construct(private readonly BizbosBrain $brain, private readonly WaGateway $wa) {}
+    public function __construct(private readonly BizbosBrain $brain, private readonly WaGateway $wa, private readonly ProspectGreeter $prospects) {}
 
     /** Dipanggil BotRouter. null = bukan urusan agent (nomor customer / agent mati). */
     public function claim(WaChat $chat, WaMessage $message): ?BotReply
@@ -108,7 +108,17 @@ class WhatsAppAgent
                 // tanda dibaca hanya pelengkap
             }
 
-            $result = $this->brain->answer($this->history($chat, $message), ['channel' => 'WhatsApp', 'kind' => 'dm'], 1500);
+            // Prospek yang disapa agent: obrolan diarahkan sampai mau mencoba bizbos (lihat BizbosBrain::prospectRules).
+            $prospect = $this->prospects->prospectForChat($chat);
+            $context = ['channel' => 'WhatsApp', 'kind' => 'dm'] + ($prospect ? ['prospect' => [
+                'name' => $prospect->name, 'category' => $prospect->category, 'city' => $prospect->city,
+            ]] : []);
+
+            $result = $this->brain->answer($this->history($chat, $message), $context, 1500);
+
+            if ($prospect) {
+                $this->updateProspect($prospect, $chat, $result);
+            }
 
             if ($result['handoff'] || $result['text'] === null) {
                 $this->handoff($chat, $router, (string) $message->body);
@@ -126,6 +136,22 @@ class WhatsAppAgent
         } finally {
             $lock->release();
         }
+    }
+
+    /** Status prospek mengikuti obrolan: membalas -> tertarik, atau menolak (tidak disapa lagi). */
+    private function updateProspect(\App\Models\Prospect $prospect, WaChat $chat, array $result): void
+    {
+        $changes = ['wa_chat_id' => $chat->getKey(), 'wa_replied_at' => $prospect->wa_replied_at ?? now()];
+
+        if ($result['declined']) {
+            $changes += ['wa_status' => 'rejected', 'status' => 'rejected'];
+        } elseif ($result['interested']) {
+            $changes += ['wa_status' => 'interested', 'status' => 'interested'];
+        } elseif (in_array($prospect->wa_status, ['greeted', 'followed'], true)) {
+            $changes += ['wa_status' => 'replied'];
+        }
+
+        $prospect->forceFill($changes)->save();
     }
 
     /** Nomor di branch milik superadmin (Bizbos Official). Disimpan sebentar supaya jalur customer tetap ringan. */

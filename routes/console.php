@@ -29,6 +29,8 @@ Schedule::command('content:publish')->everyMinute()->withoutOverlapping(10);
 Schedule::command('social:refresh-tokens')->hourly()->withoutOverlapping();
 // Tools › Inbox: komentar YouTube (tidak ada webhook) diambil tiap 10 menit. Instagram & Facebook masuk lewat webhook.
 Schedule::command('social:poll-comments')->everyTenMinutes()->withoutOverlapping(10);
+// Tools › Inbox › Antrean Sapa: paling banyak satu sapaan per menit; jam kerja, kuota & jeda diatur di dalamnya.
+Schedule::command('agent:greet-prospects')->everyMinute()->withoutOverlapping(5);
 // Token toko marketplace diperpanjang sebelum habis (Lazada ~7 hari, Shopee hanya 4 jam), jadi dicek tiap jam.
 Schedule::command('marketplace:refresh-tokens')->hourly()->withoutOverlapping();
 Schedule::command('db:backup')->dailyAt('01:00')->withoutOverlapping();

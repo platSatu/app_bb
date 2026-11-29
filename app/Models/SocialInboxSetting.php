@@ -28,7 +28,7 @@ class SocialInboxSetting extends Model
 
     public const DEFAULT_PERSONA = 'Bizbos';
 
-    protected $fillable = ['ai_mode', 'ai_platforms', 'ai_instructions', 'ai_max_per_hour', 'persona_name', 'ai_provider_id', 'ai_model', 'comment_prices', 'wa_enabled', 'updated_by'];
+    protected $fillable = ['ai_mode', 'ai_platforms', 'ai_instructions', 'ai_max_per_hour', 'persona_name', 'ai_provider_id', 'ai_model', 'comment_prices', 'wa_enabled', 'greet_enabled', 'greet_daily', 'greet_start', 'greet_end', 'greet_days', 'greet_followup_days', 'updated_by'];
 
     protected $hidden = ['webhook_verify_token'];
 
@@ -39,6 +39,11 @@ class SocialInboxSetting extends Model
             'ai_max_per_hour' => 'integer',
             'comment_prices' => 'boolean',
             'wa_enabled' => 'boolean',
+            'greet_enabled' => 'boolean',
+            'greet_daily' => 'integer',
+            'greet_days' => 'array',
+            'greet_followup_days' => 'integer',
+            'greet_next_at' => 'datetime',
             'webhook_verify_token' => 'encrypted',
         ];
     }
@@ -72,6 +77,12 @@ class SocialInboxSetting extends Model
     public function personaName(): string
     {
         return trim((string) $this->persona_name) ?: self::DEFAULT_PERSONA;
+    }
+
+    /** Hari menyapa prospek (1 = Senin ... 7 = Minggu). Bawaan: Senin-Jumat. */
+    public function greetDays(): array
+    {
+        return array_values(array_map('intval', (array) ($this->greet_days ?: [1, 2, 3, 4, 5])));
     }
 
     public function aiEnabled(): bool

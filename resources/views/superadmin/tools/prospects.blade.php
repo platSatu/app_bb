@@ -375,6 +375,17 @@
                 <span class="small text-muted">Centang di kolom kiri; centang judul kolom untuk memilih semua di halaman ini.</span>
             </form>
 
+            {{-- Sapa lewat WhatsApp (Tools › Inbox › Antrean Sapa): memakai centang yang sama; id disalin ke form ini saat dikirim. --}}
+            <form method="POST" action="{{ route('superadmin.tools.inbox.greet.bulk') }}" id="bulk-wa" class="d-flex flex-wrap align-items-center gap-2 mb-2"
+                onsubmit="const ids = [...document.querySelectorAll('.prospect-check:checked')].map(c => c.value); if (! ids.length) { alert('Centang dulu prospeknya.'); return false; } this.querySelectorAll('input[name=&quot;ids[]&quot;]').forEach(i => i.remove()); ids.forEach(id => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'ids[]'; i.value = id; this.appendChild(i); }); return true;">
+                @csrf
+                <button type="submit" name="action" value="queue" class="btn btn-sm btn-outline-success"><i class="ri-whatsapp-line"></i> Sapa lewat WhatsApp</button>
+                <button type="submit" name="action" value="manual" class="btn btn-sm btn-outline-secondary">Sudah disapa (manual)</button>
+                <button type="submit" name="action" value="exclude" class="btn btn-sm btn-outline-secondary">Jangan disapa</button>
+                <button type="submit" name="action" value="include" class="btn btn-sm btn-outline-secondary">Boleh disapa lagi</button>
+                <a href="{{ route('superadmin.tools.inbox.greet.index') }}" class="small">Lihat Antrean Sapa</a>
+            </form>
+
             {{-- Hapus seluruh segmen (mis. impor yang salah): jumlah ditampilkan & wajib ketik HAPUS. --}}
             @if ($segments->isNotEmpty())
                 <form method="POST" action="{{ route('superadmin.tools.prospects.bulk-destroy') }}" class="d-flex flex-wrap align-items-center gap-2 mb-3"
@@ -436,6 +447,8 @@
                                 <td>
                                     <span class="badge {{ $prospect->statusBadge() }}">{{ $prospect->statusLabel() }}</span>
                                     @if ($outreach = Prospect::OUTREACH[$prospect->outreach_status] ?? null) <span class="badge {{ $outreach[1] }}">{{ $outreach[0] }}</span> @endif
+                                    @if ($prospect->waLabel()) <span class="badge {{ $prospect->waBadge() }}" title="{{ $prospect->wa_note }}">{{ $prospect->waLabel() }}</span> @endif
+                                    @if ($prospect->wa_excluded) <span class="badge bg-dark-subtle text-dark">Jangan disapa</span> @endif
                                     @if ($prospect->notes) <span class="sub text-truncate" style="max-width: 200px" title="{{ $prospect->notes }}">{{ $prospect->notes }}</span> @endif
                                 </td>
                                 <td class="text-nowrap">

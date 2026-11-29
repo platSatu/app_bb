@@ -18,6 +18,11 @@ class BizbosBrain
     /** Jawaban AI ini berarti "serahkan ke admin". */
     public const HANDOFF = '[ADMIN]';
 
+    /** Penanda tersembunyi di percakapan prospek (dihapus sebelum dikirim). */
+    public const INTERESTED = '[TERTARIK]';
+
+    public const DECLINED = '[MENOLAK]';
+
     public function __construct(private readonly BizbosKnowledge $knowledge) {}
 
     /** Penyedia pilihan agent; kalau kosong/terhapus pakai penyedia aktif. */
@@ -37,23 +42,28 @@ class BizbosBrain
      * Jawaban untuk percakapan. $context: channel (label, mis. "Instagram"), kind (dm | comment | test).
      *
      * @param  list<array{role: 'user'|'assistant', content: string}>  $history  diakhiri pesan user
-     * @return array{text: ?string, handoff: bool}
+     * $context['prospect'] (opsional): nama, kategori, kota prospek yang disapa agent -> aturan sales ditambahkan.
+     *
+     * @return array{text: ?string, handoff: bool, interested: bool, declined: bool}
      */
     public function answer(array $history, array $context, int $maxChars = 1000): array
     {
         if ($history === []) {
-            return ['text' => null, 'handoff' => false];
+            return ['text' => null, 'handoff' => false, 'interested' => false, 'declined' => false];
         }
 
         $setting = SocialInboxSetting::current();
         $answer = $this->client($setting)->chatCached($this->stable($setting), $this->dynamic($setting, $context), $history, 500);
         $answer = trim(preg_replace('/^["“]|["”]$/u', '', trim($answer)));
+        $interested = str_contains($answer, self::INTERESTED);
+        $declined = str_contains($answer, self::DECLINED);
+        $text = trim(str_replace([self::INTERESTED, self::DECLINED], '', $answer));
 
-        if ($answer === '' || str_contains($answer, self::HANDOFF)) {
-            return ['text' => null, 'handoff' => true];
+        if ($text === '' || str_contains($answer, self::HANDOFF)) {
+            return ['text' => null, 'handoff' => true, 'interested' => $interested, 'declined' => $declined];
         }
 
-        return ['text' => mb_substr($answer, 0, $maxChars), 'handoff' => false];
+        return ['text' => mb_substr($text, 0, $maxChars), 'handoff' => false, 'interested' => $interested, 'declined' => $declined];
     }
 
     /**
@@ -113,6 +123,24 @@ class BizbosBrain
             ."BASIS PENGETAHUAN:\n".$knowledge;
     }
 
+    /** Percakapan dengan prospek yang disapa agent lebih dulu: arah obrolan sampai mau mencoba bizbos. */
+    private function prospectRules(?array $prospect): string
+    {
+        if (! $prospect) {
+            return '';
+        }
+
+        $who = trim(implode(', ', array_filter([$prospect['name'] ?? null, $prospect['category'] ?? null, $prospect['city'] ?? null])));
+
+        return "\n\nKONTEKS: orang ini calon pengguna yang kamu sapa lebih dulu lewat WhatsApp ({$who}). Mereka belum tentu kenal bizbos.\n"
+            ."Arah obrolan, satu langkah per balasan, jangan terburu-buru: pastikan nomor dan usahanya benar -> kenalkan diri singkat dari tim bizbos "
+            ."-> tanyakan cara mereka mengelola jadwal, murid, atau tagihan sekarang -> tawarkan hanya fitur yang relevan dengan jawabannya "
+            ."-> kalau mereka mau mencoba, berikan link daftar gratis: ".route('register').".\n"
+            ."Kalau mereka bertanya dari mana kamu tahu nomornya: jawab jujur dari informasi usaha mereka yang tercantum publik di internet/peta.\n"
+            ."Tambahkan ".self::INTERESTED." di akhir jawaban kalau mereka jelas tertarik (mau coba, minta link, minta demo, tanya harga dengan serius).\n"
+            ."Kalau mereka jelas tidak tertarik atau minta tidak dihubungi: balas singkat dengan sopan, terima kasih, jangan membujuk, dan tambahkan ".self::DECLINED." di akhir.";
+    }
+
     /** Bagian yang berubah per pesan (tidak di-cache): channel & tanggal. */
     public function dynamic(SocialInboxSetting $setting, array $context): string
     {
@@ -128,6 +156,6 @@ class BizbosBrain
             default => "Kamu membalas PESAN PRIBADI di {$channel}.",
         };
 
-        return "Sekarang: {$now}.\n".$rules;
+        return "Sekarang: {$now}.\n".$rules.$this->prospectRules($context['prospect'] ?? null);
     }
 }
