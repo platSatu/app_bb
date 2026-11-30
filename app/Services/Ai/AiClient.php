@@ -36,6 +36,28 @@ class AiClient
         return $this->model ?? $this->provider->model;
     }
 
+    /**
+     * Claude Haiku 5.5 / Sonnet 5.5 berpikir dulu secara bawaan (adaptive thinking). Pemikiran itu ikut dihitung
+     * ke max_tokens dan ditagih sebagai output, sehingga balasan pendek bisa habis untuk berpikir lalu kosong.
+     * Untuk chat dan teks singkat kita matikan; hanya untuk Anthropic langsung (Classai belum tentu mendukung).
+     *
+     * @return array<string, mixed>
+     */
+    private function thinkingOptions(): array
+    {
+        if ($this->provider->driver !== 'anthropic') {
+            return [];
+        }
+
+        $model = strtolower($this->modelId());
+
+        return match (true) {
+            str_starts_with($model, 'claude-haiku-5') => ['thinking' => ['type' => 'disabled']],
+            str_starts_with($model, 'claude-sonnet-5') => ['thinking' => ['type' => 'between_tools']],
+            default => [],
+        };
+    }
+
     public static function make(): self
     {
         $provider = AiProvider::active();
@@ -96,7 +118,7 @@ class AiClient
                     trim($dynamic) !== '' ? ['type' => 'text', 'text' => $dynamic] : null,
                 ])),
                 'messages' => $messages,
-            ]);
+            ] + $this->thinkingOptions());
         } catch (Throwable $e) {
             report($e);
 
@@ -216,7 +238,7 @@ class AiClient
                     'max_tokens' => $maxTokens,
                     'system' => $system,
                     'messages' => $messages,
-                ]),
+                ] + $this->thinkingOptions()),
                 // openai, deepseek, openrouter: format chat completions yang sama.
                 default => Http::timeout($timeout)->withToken($this->provider->api_key)->post($this->provider->baseUrl().'/chat/completions', array_filter([
                     'model' => $this->modelId(),
@@ -244,11 +266,23 @@ class AiClient
 
         $text = match ($driver) {
             'gemini' => $response->json('candidates.0.content.parts.0.text'),
-            'anthropic', 'classai' => $response->json('content.0.text'),
+            // Model Claude baru bisa mengawali jawaban dengan blok non-teks (mis. thinking),
+            // jadi gabungkan semua blok bertipe text, bukan hanya blok pertama.
+            'anthropic', 'classai' => collect((array) $response->json('content', []))
+                ->filter(fn ($block) => is_array($block) && ($block['type'] ?? 'text') === 'text' && is_string($block['text'] ?? null))
+                ->pluck('text')
+                ->implode("\n"),
             default => $response->json('choices.0.message.content'),
         };
 
-        return is_string($text) ? $text : '';
+        if (! is_string($text) || trim($text) === '') {
+            report(new RuntimeException('AI '.$driver.' jawaban kosong: stop_reason='.(string) $response->json('stop_reason')
+                .' blok='.collect((array) $response->json('content', []))->pluck('type')->implode(',')));
+
+            return '';
+        }
+
+        return $text;
     }
 
     /** Pesan untuk user dari kode HTTP penyedia (tanpa isi balasan mentah, yang bisa memuat detail internal). */
