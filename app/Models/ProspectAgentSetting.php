@@ -74,20 +74,90 @@ class ProspectAgentSetting extends Model
         ])->refresh();
     }
 
+    /** Area yang diutamakan: dua dari setiap tiga giliran jatuh ke area yang namanya memuat kata ini. */
+    public const PRIORITY_AREA = 'jakarta';
+
     /**
-     * Daftar giliran segmen × kata kunci × kota, dikelompokkan per kota (satu kota disisir semua segmennya dulu).
+     * Daftar giliran kata kunci × area, disusun bergiliran supaya setiap hari menyentuh area & segmen berbeda:
+     *  - kata kunci dari tiap segmen diselang-seling (musik, bahasa, bimbel, musik, ...);
+     *  - area bergeser satu tiap giliran, dan setiap pasangan kata kunci × area tetap muncul tepat sekali;
+     *  - area prioritas (Jakarta) mendapat 2 dari setiap 3 giliran selama masih ada.
      *
      * @return array<int, array{segment: string, keyword: string, city: string}>
      */
     public function tasks(): array
     {
+        // Kata kunci per segmen (baris bernama sama digabung), lalu diselang-seling antarsegmen.
+        $bySegment = [];
+
+        foreach ($this->segments ?? [] as $segment) {
+            foreach ($segment['keywords'] ?? [] as $keyword) {
+                $bySegment[$segment['name']][$keyword] = true;
+            }
+        }
+
+        $keywords = [];
+
+        for ($i = 0; $bySegment !== []; $i++) {
+            foreach ($bySegment as $name => $list) {
+                $list = array_keys($list);
+
+                if (! isset($list[$i])) {
+                    unset($bySegment[$name]);
+
+                    continue;
+                }
+
+                $keywords[] = ['segment' => $name, 'keyword' => $list[$i]];
+            }
+        }
+
+        $cities = array_values($this->cities ?? []);
+
+        if ($keywords === [] || $cities === []) {
+            return [];
+        }
+
+        $priority = array_values(array_filter($cities, fn ($city) => str_contains(mb_strtolower($city), self::PRIORITY_AREA)));
+        $others = array_values(array_diff($cities, $priority));
+        $queue = fn (array $areas) => $this->rotate($keywords, $areas);
+
+        if ($priority === [] || $others === []) {
+            return $queue($cities);
+        }
+
+        // Pola 2:1 (prioritas, prioritas, lainnya); sisa antrean yang lebih panjang ditaruh di belakang.
+        [$first, $second] = [$queue($priority), $queue($others)];
         $tasks = [];
 
-        foreach ($this->cities ?? [] as $city) {
-            foreach ($this->segments ?? [] as $segment) {
-                foreach ($segment['keywords'] ?? [] as $keyword) {
-                    $tasks[] = ['segment' => $segment['name'], 'keyword' => $keyword, 'city' => $city];
-                }
+        while ($first !== [] || $second !== []) {
+            for ($n = 0; $n < 2 && $first !== []; $n++) {
+                $tasks[] = array_shift($first);
+            }
+
+            if ($second !== []) {
+                $tasks[] = array_shift($second);
+            }
+        }
+
+        return $tasks;
+    }
+
+    /**
+     * Semua pasangan kata kunci × area, urutan diagonal: giliran berikutnya selalu pindah kata kunci dan area.
+     *
+     * @param  list<array{segment: string, keyword: string}>  $keywords
+     * @param  list<string>  $areas
+     * @return list<array{segment: string, keyword: string, city: string}>
+     */
+    private function rotate(array $keywords, array $areas): array
+    {
+        $tasks = [];
+        $areaCount = count($areas);
+
+        for ($round = 0; $round < $areaCount; $round++) {
+            foreach ($keywords as $k => $keyword) {
+                $tasks[] = $keyword + ['city' => $areas[($k + $round) % $areaCount]];
             }
         }
 

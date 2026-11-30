@@ -27,7 +27,7 @@ use Throwable;
  */
 class ProspectAgent
 {
-    private const MAX_TASKS = 3;
+    private const MAX_TASKS = 6;
 
     private const MAX_DRAFTS = 30;
 
