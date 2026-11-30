@@ -38,7 +38,7 @@ class GreetController extends Controller
     {
         $data = $request->validate([
             'greet_enabled' => ['nullable', 'boolean'],
-            'greet_daily' => ['required', 'integer', 'min:1', 'max:60'],
+            'greet_daily' => ['required', 'integer', 'min:1', 'max:100'],
             'greet_start' => ['required', 'date_format:H:i'],
             'greet_end' => ['required', 'date_format:H:i', 'after:greet_start'],
             'greet_days' => ['required', 'array', 'min:1'],

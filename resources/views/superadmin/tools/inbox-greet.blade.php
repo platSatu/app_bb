@@ -51,8 +51,8 @@
                         </div>
                         <div class="col-6">
                             <label class="form-label small text-muted mb-1" for="greet-daily">Sapaan per hari</label>
-                            <input type="number" name="greet_daily" id="greet-daily" min="1" max="60" class="form-control form-control-sm" value="{{ old('greet_daily', $setting->greet_daily) }}" required>
-                            <div class="form-text">Minggu pertama 10–15, lalu naik pelan ke 30.</div>
+                            <input type="number" name="greet_daily" id="greet-daily" min="1" max="100" class="form-control form-control-sm" value="{{ old('greet_daily', $setting->greet_daily) }}" required>
+                            <div class="form-text">Maksimal 100. Naikkan bertahap (mis. 60 → 80 → 100) sambil memantau yang menolak.</div>
                         </div>
                         <div class="col-6">
                             <label class="form-label small text-muted mb-1" for="greet-followup">Sapaan ulang setelah (hari)</label>
