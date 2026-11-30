@@ -298,6 +298,7 @@ class ProspectGreeter
         // di chat berkode (@lid, mis. "180964420485179"), sedangkan balasannya masuk ke chat bernomor (+62...).
         Cache::put(self::GREET_TEXT_KEY.$prospect->getKey(), ['text' => $text, 'at' => now()->toIso8601String()], now()->addDays(45));
         Cache::forget(self::GREET_CHAT_KEY.$prospect->getKey());
+        Cache::forget(self::GREET_CHAT_KEY.'miss:'.$prospect->getKey());
 
         $prospect->forceFill($followup
             ? ['wa_status' => 'followed', 'wa_followed_at' => now()]
@@ -393,6 +394,11 @@ class ProspectGreeter
     /** Prospek yang sudah disapa: kalau ada balasan di nomor Official -> "membalas" (atau "menolak"). */
     public function syncReplies(): void
     {
+        // Prospek yang sudah membalas/menolak dalam 7 hari: cukup kenali chat sapaannya (sekali, lalu tersimpan) supaya
+        // di Inbox Marketing chat berkode & chat +62-nya tampil sebagai satu baris.
+        Prospect::whereIn('wa_status', ['replied', 'interested', 'rejected', 'customer'])->where('wa_greeted_at', '>=', now()->subDays(7))
+            ->limit(200)->get()->each(fn (Prospect $prospect) => $this->greetingChatId($prospect));
+
         $prospects = Prospect::whereIn('wa_status', ['greeted', 'followed'])->whereNotNull('wa_number')->limit(500)->get();
 
         if ($prospects->isEmpty()) {
@@ -444,6 +450,11 @@ class ProspectGreeter
             return $cached;
         }
 
+        // Belum ketemu: dicari ulang paling cepat 3 menit lagi (pesan bisa baru tercatat engine).
+        if (Cache::has(self::GREET_CHAT_KEY.'miss:'.$prospect->getKey())) {
+            return null;
+        }
+
         $sent = Cache::get(self::GREET_TEXT_KEY.$prospect->getKey());
         $devices = WaDevice::whereIn('branch_id', $this->officialBranchIds())->pluck('id');
 
@@ -473,6 +484,8 @@ class ProspectGreeter
         if ($chatId) {
             Cache::put(self::GREET_CHAT_KEY.$prospect->getKey(), $chatId, now()->addDays(45));
             Cache::put(self::GREET_CHAT_OF_KEY.$chatId, $prospect->getKey(), now()->addDays(45));
+        } else {
+            Cache::put(self::GREET_CHAT_KEY.'miss:'.$prospect->getKey(), true, now()->addMinutes(3));
         }
 
         return $chatId;
