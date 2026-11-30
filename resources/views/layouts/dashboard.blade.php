@@ -53,6 +53,10 @@
                 </div>
             </div>
             @include('layouts.partials.flash')
+            {{-- Superadmin › Marketing: alur langkah & status agent di atas halaman (hanya tampilan). --}}
+            @if (auth()->user()?->isSuperadmin() && request()->routeIs('superadmin.tools.google-places.*', 'superadmin.tools.open-places.*', 'superadmin.tools.prospects.*', 'superadmin.tools.email-blast.*', 'superadmin.tools.content.*', 'superadmin.tools.social.*', 'superadmin.tools.inbox.*', 'superadmin.tools.marketing.*'))
+                @include('superadmin.tools._marketing-bar')
+            @endif
             @yield('content')
         </div>
     </main>

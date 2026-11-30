@@ -329,65 +329,83 @@ return [
                     ],
                 ],
             ],
-            // Alat bantu marketing (cari & kelola calon pelanggan). Disusun bertahap.
+            // Marketing bizbos (dulu "Tools"). Disusun sebagai satu alur: cari → pilih → sapa → ngobrol, plus konten.
+            // Kunci izin, route & fungsi tidak berubah; yang berubah hanya label, urutan & ikon. Kunci grup tetap 'tools'
+            // (dipakai Menu::withSuperadminOwnApps untuk menambahkan submenu WhatsApp di bawahnya).
             'tools' => [
-                'label' => 'Tools',
-                'icon' => 'ri-tools-line',
+                'label' => 'Marketing',
+                'icon' => 'ri-megaphone-line',
                 'items' => [
-                    // Cari tempat usaha dari Google Maps (Places API resmi, berbayar per pencarian).
-                    'superadmin.tools.google-places' => [
-                        'label' => 'Google Places',
-                        'route' => 'superadmin.tools.google-places.index',
-                        'active' => 'superadmin.tools.google-places.*',
-                    ],
-                    // Sumber gratis (10.000/bulan), halaman & kode sama dengan Google Places.
+                    // 1 · Cari: Open Places (gratis, 10.000/bulan) — halaman & kode sama dengan Google Places.
                     'superadmin.tools.open-places' => [
-                        'label' => 'Open Places',
+                        'label' => 'Cari pelanggan',
+                        'item_icon' => 'ri-map-pin-line',
                         'route' => 'superadmin.tools.open-places.index',
                         'active' => 'superadmin.tools.open-places.*',
                         'superadmin_only' => true,
                     ],
-                    // Calon pelanggan yang disimpan dari Open Places, dengan status follow-up.
+                    // 1 · Cari: Google Maps (Places API resmi, berbayar per pencarian).
+                    'superadmin.tools.google-places' => [
+                        'label' => 'Cari via Google',
+                        'item_icon' => 'ri-google-line',
+                        'route' => 'superadmin.tools.google-places.index',
+                        'active' => 'superadmin.tools.google-places.*',
+                    ],
+                    // 2 · Pilih: calon pelanggan tersimpan, dengan status follow-up & tombol sapa.
                     'superadmin.tools.prospects' => [
                         'label' => 'Prospek',
+                        'item_icon' => 'ri-list-check-3',
                         'route' => 'superadmin.tools.prospects.index',
                         'active' => 'superadmin.tools.prospects.*',
+                        'superadmin_only' => true,
+                    ],
+                    // 3–4 · Sapa & ngobrol: WhatsApp branch superadmin + DM/komentar sosmed resmi bizbos, Agent Bizbos, Antrean Sapa.
+                    'superadmin.tools.inbox' => [
+                        'label' => 'Percakapan & sapa',
+                        'item_icon' => 'ri-chat-smile-2-line',
+                        'route' => 'superadmin.tools.inbox.index',
+                        'active' => 'superadmin.tools.inbox.*',
+                        'superadmin_only' => true,
+                    ],
+                    // 3 · Sapa lewat email: kirim email penawaran (blast) & baca inbox email hosting tersendiri.
+                    'superadmin.tools.email-blast' => [
+                        'label' => 'Email penawaran',
+                        'item_icon' => 'ri-mail-send-line',
+                        'route' => 'superadmin.tools.email-blast.index',
+                        'active' => 'superadmin.tools.email-blast.*',
+                        'superadmin_only' => true,
+                    ],
+                    // Jalur konten: rencana & jadwal posting, riset, SEO, kompetitor, artikel. Berisi biaya AI, khusus superadmin.
+                    'superadmin.tools.content' => [
+                        'label' => 'Konten & riset',
+                        'item_icon' => 'ri-quill-pen-line',
+                        'route' => 'superadmin.tools.content.index',
+                        'active' => 'superadmin.tools.content.*',
                         'superadmin_only' => true,
                     ],
                     // Ruang chat AI untuk superadmin (penyedia & model dari Settings › AI). Berisi biaya API, jadi khusus superadmin.
                     'superadmin.tools.ai-assistant' => [
                         'label' => 'Asisten AI',
+                        'item_icon' => 'ri-sparkling-line',
                         'route' => 'superadmin.ai-assistant.index',
                         'active' => 'superadmin.ai-assistant.*',
                         'superadmin_only' => true,
                     ],
-                    // Kirim email penawaran (blast) & baca inbox dari akun email hosting tersendiri.
-                    'superadmin.tools.email-blast' => [
-                        'label' => 'Email Blast',
-                        'route' => 'superadmin.tools.email-blast.index',
-                        'active' => 'superadmin.tools.email-blast.*',
+                    // Satu pintu ke semua pengaturan marketing (agent, sapa, konten, riset, akun sosmed). Hanya tautan & status.
+                    'superadmin.tools.marketing' => [
+                        'label' => 'Pengaturan marketing',
+                        'item_icon' => 'ri-settings-4-line',
+                        'route' => 'superadmin.tools.marketing.settings',
+                        'active' => ['superadmin.tools.marketing.*', 'superadmin.tools.social.*'],
                         'superadmin_only' => true,
                     ],
-                    // Agent Konten: rencana konten 7-30 hari, persetujuan, media AI & jadwal upload. Berisi biaya AI, jadi khusus superadmin.
-                    'superadmin.tools.content' => [
-                        'label' => 'Konten Harian',
-                        'route' => 'superadmin.tools.content.index',
-                        'active' => 'superadmin.tools.content.*',
-                        'superadmin_only' => true,
-                    ],
-                    // Instagram, Facebook Page, TikTok & YouTube resmi bizbos (OAuth). Berisi token akun, jadi khusus superadmin.
+                    // Instagram, Facebook Page, TikTok & YouTube resmi bizbos (OAuth). Dibuka dari Pengaturan marketing, tidak di sidebar.
                     'superadmin.tools.social' => [
                         'label' => 'Akun Sosmed',
                         'route' => 'superadmin.tools.social.index',
                         'active' => 'superadmin.tools.social.*',
                         'superadmin_only' => true,
-                    ],
-                    // Satu inbox: WhatsApp branch superadmin + DM/komentar Instagram, Facebook, YouTube resmi bizbos, dibalas admin atau AI.
-                    'superadmin.tools.inbox' => [
-                        'label' => 'Inbox',
-                        'route' => 'superadmin.tools.inbox.index',
-                        'active' => 'superadmin.tools.inbox.*',
-                        'superadmin_only' => true,
+                        'sidebar' => false,
                     ],
                 ],
             ],

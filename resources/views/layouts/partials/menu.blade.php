@@ -44,7 +44,7 @@
                                 @foreach ($group['items'] as $item)
                                     <li class="pe-slide-item">
                                         <a href="{{ route($item['route']) }}" class="pe-nav-link {{ \App\Support\Menu::isActive($item['active']) ? 'active' : '' }}">
-                                            {{ $item['label'] }}
+                                            @if (! empty($item['item_icon']))<i class="{{ $item['item_icon'] }} me-1 opacity-75"></i>@endif{{ $item['label'] }}
                                         </a>
                                     </li>
                                 @endforeach
