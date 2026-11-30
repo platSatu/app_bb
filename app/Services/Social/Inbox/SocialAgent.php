@@ -2,6 +2,7 @@
 
 namespace App\Services\Social\Inbox;
 
+use App\Jobs\AutoReplySocial;
 use App\Models\AiUnanswered;
 use App\Models\SocialInboxSetting;
 use App\Models\SocialMessage;
@@ -21,6 +22,9 @@ use Throwable;
 class SocialAgent
 {
     public const FRESH_HOURS = 2;
+
+    /** Gangguan sementara (AI error / batas per jam) dicoba ulang dulu, baru ditandai "Butuh admin". */
+    private const MAX_RETRIES = 6;
 
     private const SENSITIVE = '/\b(refund|uang\s*kembali|komplain|keluhan|kecewa|penipu\w*|tipu|ditipu|lapor\w*|polisi|pengacara|hukum|somasi|marah|batal\w*|hapus\s*akun|password|kata\s*sandi|otp|pin|rekening|transfer|ktp|nik)\b/iu';
 
@@ -96,7 +100,9 @@ class SocialAgent
             $sentLastHour = SocialMessage::where('via', 'ai')->where('status', 'sent')->where('sent_at', '>=', now()->subHour())->count();
 
             if ($sentLastHour >= max(1, (int) $setting->ai_max_per_hour)) {
-                $thread->forceFill(['needs_human' => true])->save();
+                if (! $this->retryLater($threadId, $messageId, 10)) {
+                    $thread->forceFill(['needs_human' => true])->save();
+                }
 
                 return;
             }
@@ -114,10 +120,31 @@ class SocialAgent
             $thread?->forceFill(['needs_human' => true])->save();
         } catch (Throwable $e) {
             report($e);
-            $thread?->forceFill(['needs_human' => true])->save();
+
+            // Gangguan AI sementara (saldo, jaringan, server penyedia): coba lagi beberapa menit lagi,
+            // jangan langsung mengunci percakapan ke admin.
+            if (! $this->retryLater($threadId, $messageId, 3)) {
+                $thread?->forceFill(['needs_human' => true])->save();
+            }
         } finally {
             $lock->release();
         }
+    }
+
+    /** Jadwalkan ulang balasan untuk pesan ini. false = jatah coba ulang habis. */
+    private function retryLater(string $threadId, string $messageId, int $minutes): bool
+    {
+        $key = 'social-ai-retry:'.$messageId;
+        $attempts = (int) Cache::get($key, 0);
+
+        if ($attempts >= self::MAX_RETRIES) {
+            return false;
+        }
+
+        Cache::put($key, $attempts + 1, now()->addHours(self::FRESH_HOURS + 1));
+        AutoReplySocial::dispatch($threadId, $messageId)->delay(now()->addMinutes($minutes));
+
+        return true;
     }
 
     /** Pesan masuk yang belum dibalas mengandung topik sensitif. */
