@@ -1,5 +1,5 @@
 {{-- Tampilan Email Blast & email Agent Prospek (EmailBlastService::html). Tabel + style inline supaya rapi di Gmail,
-     Outlook & HP. Isi berasal dari teks biasa: $blocks = [['heading', teks], ['text', teks], ['button', teks, url], ['image', url]]. --}}
+     Outlook & HP. Isi berasal dari teks biasa: $blocks = [['heading', teks], ['text', teks], ['list', [poin...]], ['button', teks, url], ['image', url]]. --}}
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -36,6 +36,21 @@
                                     <h1 class="heading" style="margin:0 0 16px; font-size:26px; line-height:1.3; color:#1f2329; font-weight:bold">{{ $block[1] }}</h1>
                                 @elseif ($block[0] === 'image')
                                     <img src="{{ $block[1] }}" alt="" width="520" style="display:block; width:100%; max-width:520px; height:auto; border:0; border-radius:10px; margin:0 0 18px">
+                                @elseif ($block[0] === 'list')
+                                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px; background:#fdf3f3; border-radius:10px">
+                                        <tr><td style="padding:14px 16px 4px">
+                                            @foreach ($block[1] as $item)
+                                                <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 10px">
+                                                    <tr>
+                                                        <td valign="top" style="padding:1px 10px 0 0">
+                                                            <span style="display:inline-block; width:20px; height:20px; line-height:20px; border-radius:50%; background:#e36666; color:#ffffff; font:bold 12px Arial, sans-serif; text-align:center">&#10003;</span>
+                                                        </td>
+                                                        <td valign="top" style="font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:1.5; color:#2b2f36">{!! $linkify(e($item)) !!}</td>
+                                                    </tr>
+                                                </table>
+                                            @endforeach
+                                        </td></tr>
+                                    </table>
                                 @elseif ($block[0] === 'button')
                                     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px">
                                         <tr>

@@ -245,24 +245,47 @@ class EmailBlastService
      *   # Judul besar
      *   [tombol: Teks tombol | https://alamat]
      *   [gambar: https://alamat-gambar.jpg]
+     *   - Poin keunggulan   (baris berurutan diawali "- " atau "✓ " = daftar centang)
      * Baris kosong = paragraf baru. Bagian setelah baris "--" = catatan kecil di bawah (mis. link berhenti).
      *
      * @return array{0: array<int, array>, 1: string}
      */
     public static function blocks(string $body): array
     {
-        [$main, $footer] = array_pad(preg_split('/\R--\R/', $body, 2), 2, '');
+        // Flag /u wajib: tanpa itu \R ikut memotong byte 0x85 di tengah huruf UTF-8 (mis. emoji ✅ jadi "�").
+        [$main, $footer] = array_pad(preg_split('/\R--\R/u', $body, 2), 2, '');
         $blocks = [];
         $paragraph = [];
-        $flush = function () use (&$blocks, &$paragraph) {
+        $list = [];
+        $flush = function () use (&$blocks, &$paragraph, &$list) {
             if (trim(implode("\n", $paragraph)) !== '') {
                 $blocks[] = ['text', trim(implode("\n", $paragraph))];
             }
+            if ($list !== []) {
+                $blocks[] = ['list', $list];
+            }
             $paragraph = [];
+            $list = [];
         };
 
-        foreach (preg_split('/\R/', $main) as $line) {
+        foreach (preg_split('/\R/u', $main) as $line) {
             $trim = trim($line);
+
+            if (preg_match('/^(?:[-•*]|✓|✔|✅)\s+(.+)$/u', $trim, $m)) {
+                if ($paragraph !== []) {
+                    $items = $list;
+                    $list = [];
+                    $flush();
+                    $list = $items;
+                }
+                $list[] = $m[1];
+
+                continue;
+            }
+
+            if ($list !== []) {
+                $flush();
+            }
 
             if (preg_match('/^#\s+(.+)$/u', $trim, $m)) {
                 $flush();
