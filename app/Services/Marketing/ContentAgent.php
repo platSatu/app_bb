@@ -41,7 +41,7 @@ class ContentAgent
      *
      * @return int jumlah slot yang akan dibuat (slot yang tanggal & jamnya sudah ada konten dilewati)
      */
-    public function startPlan(Carbon $start, int $days, int $perDay, User $user): int
+    public function startPlan(Carbon $start, int $days, int $perDay, User $user, ?string $brief = null): int
     {
         $setting = ContentAgentSetting::current();
 
@@ -65,6 +65,8 @@ class ContentAgent
             'slots' => $slots, 'error' => null, 'by' => $user->getKey(),
             'from' => $slots[0]['date'], 'to' => end($slots)['date'],
             'started_at' => now()->toIso8601String(), 'updated_at' => now()->toIso8601String(),
+            // Arahan opsional dari Riset Mingguan (ide terpilih); kosong = rencana biasa.
+            'brief' => $brief !== null ? mb_substr(trim($brief), 0, 4000) : null,
         ]])->save();
 
         GenerateContentPlan::dispatch($batch);
@@ -102,7 +104,7 @@ class ContentAgent
             $error = $state['error'] ?? null;
 
             try {
-                $created = $this->createFromAi($setting, $chunk, $batchId);
+                $created = $this->createFromAi($setting, $chunk, $batchId, (string) ($state['brief'] ?? ''));
             } catch (Throwable $e) {
                 // Satu putaran gagal (mis. AI sibuk): slot itu dilewati, sisanya tetap dikerjakan.
                 Log::warning('[CONTENT-AGENT] Putaran gagal', ['message' => $e->getMessage()]);
@@ -142,9 +144,9 @@ class ContentAgent
     }
 
     /** @param  list<array{date: string, time: string, format: string, pillar: string}>  $slots */
-    private function createFromAi(ContentAgentSetting $setting, array $slots, string $batchId): int
+    private function createFromAi(ContentAgentSetting $setting, array $slots, string $batchId, string $brief = ''): int
     {
-        $items = $this->ask($setting, $slots);
+        $items = $this->ask($setting, $slots, $brief);
         $created = 0;
 
         foreach ($slots as $i => $slot) {

@@ -112,6 +112,89 @@ class AiClient
         return $text;
     }
 
+    /**
+     * Riset dengan pencarian web resmi Claude (server tool web_search). Hanya penyedia Anthropic.
+     * Mengembalikan teks jawaban + daftar hasil pencarian yang BENAR-BENAR dibuka (untuk memverifikasi sumber)
+     * + kutipan (citations). Jeda panjang (stop_reason pause_turn) dilanjutkan otomatis, maks 4 kali.
+     *
+     * @param  array{city?: string, region?: string, country?: string, timezone?: string}  $location
+     * @return array{text: string, results: list<array{url: string, title: string, page_age: ?string}>, citations: list<array{url: string, title: string, cited_text: string}>, searches: int}
+     */
+    public function research(string $system, string $prompt, int $maxTokens = 4000, int $maxSearches = 8, array $location = []): array
+    {
+        if ($this->provider->driver !== 'anthropic') {
+            throw new RuntimeException('Riset web butuh penyedia Anthropic (Claude langsung). Pilih di pengaturan riset.');
+        }
+
+        $tool = ['type' => 'web_search_20250305', 'name' => 'web_search', 'max_uses' => max(1, min(20, $maxSearches))]
+            + ($location !== [] ? ['user_location' => ['type' => 'approximate'] + $location] : []);
+        $messages = [['role' => 'user', 'content' => $prompt]];
+        $text = '';
+        $results = [];
+        $citations = [];
+        $searches = 0;
+
+        for ($turn = 0; $turn < 5; $turn++) {
+            try {
+                $response = Http::timeout(240)->withHeaders([
+                    'x-api-key' => $this->provider->api_key,
+                    'anthropic-version' => '2023-06-01',
+                ])->post($this->provider->baseUrl().'/messages', [
+                    'model' => $this->modelId(),
+                    'max_tokens' => $maxTokens,
+                    'system' => $system,
+                    'messages' => $messages,
+                    'tools' => [$tool],
+                ]);
+            } catch (Throwable $e) {
+                report($e);
+
+                throw new RuntimeException('Layanan AI sedang tidak bisa dihubungi. Coba lagi sebentar lagi.');
+            }
+
+            if (! $response->successful()) {
+                $this->text($response, 'anthropic'); // melempar RuntimeException dengan pesan yang ramah
+            }
+
+            $content = (array) $response->json('content', []);
+
+            foreach ($content as $block) {
+                $type = $block['type'] ?? '';
+
+                if ($type === 'server_tool_use') {
+                    $searches++;
+                } elseif ($type === 'web_search_tool_result' && array_is_list((array) ($block['content'] ?? null))) {
+                    foreach ((array) $block['content'] as $item) {
+                        if (($item['type'] ?? '') === 'web_search_result' && is_string($item['url'] ?? null)) {
+                            $results[$item['url']] = ['url' => $item['url'], 'title' => (string) ($item['title'] ?? ''), 'page_age' => $item['page_age'] ?? null];
+                        }
+                    }
+                } elseif ($type === 'text') {
+                    $text .= (string) ($block['text'] ?? '');
+
+                    foreach ((array) ($block['citations'] ?? []) as $citation) {
+                        if (is_string($citation['url'] ?? null)) {
+                            $citations[] = ['url' => $citation['url'], 'title' => (string) ($citation['title'] ?? ''), 'cited_text' => (string) ($citation['cited_text'] ?? '')];
+                        }
+                    }
+                }
+            }
+
+            if ($response->json('stop_reason') !== 'pause_turn') {
+                break;
+            }
+
+            // Lanjutkan giliran yang dijeda: kirim balik isi asisten apa adanya (termasuk encrypted_content).
+            $messages[] = ['role' => 'assistant', 'content' => $content];
+        }
+
+        if (trim($text) === '') {
+            throw new RuntimeException('AI tidak memberikan hasil riset.');
+        }
+
+        return ['text' => $text, 'results' => array_values($results), 'citations' => $citations, 'searches' => $searches];
+    }
+
     private function send(string $system, array $messages, int $maxTokens, bool $json, int $timeout): string
     {
         $driver = $this->provider->driver;

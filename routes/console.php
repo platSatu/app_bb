@@ -31,6 +31,8 @@ Schedule::command('social:refresh-tokens')->hourly()->withoutOverlapping();
 Schedule::command('social:poll-comments')->everyTenMinutes()->withoutOverlapping(10);
 // Tools › Inbox › Antrean Sapa: paling banyak satu sapaan per menit; jam kerja, kuota & jeda diatur di dalamnya.
 Schedule::command('agent:greet-prospects')->everyMinute()->withoutOverlapping(5);
+// Agent 2 · Riset Mingguan: dicek tiap jam, jalan sekali seminggu pada hari & jam di pengaturan.
+Schedule::command('content:research-weekly')->hourly()->withoutOverlapping(30);
 // Token toko marketplace diperpanjang sebelum habis (Lazada ~7 hari, Shopee hanya 4 jam), jadi dicek tiap jam.
 Schedule::command('marketplace:refresh-tokens')->hourly()->withoutOverlapping();
 Schedule::command('db:backup')->dailyAt('01:00')->withoutOverlapping();

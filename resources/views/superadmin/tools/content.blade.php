@@ -32,6 +32,7 @@
     <ul class="nav nav-tabs mb-3">
         <li class="nav-item"><a class="nav-link {{ $tab === 'list' ? 'active' : '' }}" href="{{ route('superadmin.tools.content.index') }}"><i class="ri-calendar-schedule-line me-1"></i>Konten</a></li>
         <li class="nav-item"><a class="nav-link {{ $tab === 'settings' ? 'active' : '' }}" href="{{ route('superadmin.tools.content.settings') }}"><i class="ri-robot-2-line me-1"></i>Buat Rencana & Pengaturan</a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ route('superadmin.tools.content.research.index') }}"><i class="ri-search-eye-line me-1"></i>Riset</a></li>
         <li class="nav-item"><a class="nav-link" href="{{ route('superadmin.tools.social.index') }}"><i class="ri-share-line me-1"></i>Akun Sosmed</a></li>
     </ul>
 
