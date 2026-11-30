@@ -15,6 +15,8 @@ use Illuminate\Support\Str;
  *  - daftar layanan bizbos;
  *  - FAQ & Fitur aktif dari menu Web;
  *  - catatan pengetahuan aktif dari admin.
+ * Mode ringkas: kalau ada catatan aktif berjudul "Ringkasan bizbos…", catatan itulah yang dipakai sebagai pengganti FAQ & Fitur
+ * (FAQ & Fitur di website tidak diubah), dan fitur tiap paket dibatasi beberapa poin utama. Hemat biaya & jawaban lebih fokus.
  * Hanya membaca; tidak mengubah data apa pun.
  */
 class BizbosKnowledge
@@ -22,13 +24,22 @@ class BizbosKnowledge
     /** Batas panjang total (karakter) supaya biaya AI per balasan tetap kecil. */
     public const MAX_CHARS = 40000;
 
+    /** Judul catatan ringkasan (awalan). Ada yang aktif = mode ringkas. */
+    public const SUMMARY_PREFIX = 'Ringkasan bizbos';
+
+    /** Mode ringkas: jumlah poin fitur per paket. */
+    private const COMPACT_FEATURES = 4;
+
+    private bool $compact = false;
+
     /** @return array{text: string, counts: array<string, int>, truncated: bool} */
     public function build(): array
     {
         $packages = Package::active()->with('category:id,name')->orderBy('price')->get();
-        $faqs = WebFaq::where('status', 'active')->orderBy('sort_order')->orderBy('created_at')->get(['name', 'descriptions']);
-        $features = WebFeature::where('status', 'active')->orderBy('sort_order')->orderBy('created_at')->get(['name', 'description']);
         $notes = AiKnowledgeNote::active()->orderBy('sort_order')->orderBy('title')->get(['title', 'content']);
+        $this->compact = $notes->contains(fn ($note) => Str::startsWith((string) $note->title, self::SUMMARY_PREFIX));
+        $faqs = $this->compact ? collect() : WebFaq::where('status', 'active')->orderBy('sort_order')->orderBy('created_at')->get(['name', 'descriptions']);
+        $features = $this->compact ? collect() : WebFeature::where('status', 'active')->orderBy('sort_order')->orderBy('created_at')->get(['name', 'description']);
 
         $sections = [
             '# Layanan bizbos (app.bizbos.id)' => collect(Apps::LIST)->map(fn ($app) => '- '.$app['label'].': '.$app['hint'])->implode("\n"),
@@ -65,7 +76,9 @@ class BizbosKnowledge
             $lines[] = '- Layanan: '.implode(', ', $apps);
         }
 
-        foreach ($package->features() as $feature) {
+        $packageFeatures = $package->features();
+
+        foreach ($this->compact ? array_slice($packageFeatures, 0, self::COMPACT_FEATURES) : $packageFeatures as $feature) {
             $lines[] = '- '.self::plain($feature);
         }
 
