@@ -40,6 +40,18 @@ class WhatsAppAgent
 
     public function __construct(private readonly BizbosBrain $brain, private readonly WaGateway $wa, private readonly ProspectGreeter $prospects) {}
 
+    /** Topik sensitif yang selalu diserahkan ke admin (juga dipakai penyapu chat terlewat). */
+    public static function isSensitive(string $text): bool
+    {
+        return preg_match(self::SENSITIVE, $text) === 1;
+    }
+
+    /** Lama agent diam di satu chat setelah admin membalas sendiri. */
+    public static function humanHoldHours(): int
+    {
+        return self::HUMAN_HOLD_HOURS;
+    }
+
     /** Dipanggil BotRouter. null = bukan urusan agent (nomor customer / agent mati). */
     public function claim(WaChat $chat, WaMessage $message): ?BotReply
     {
