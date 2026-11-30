@@ -214,15 +214,29 @@ class InboxController extends Controller
             ->orderByDesc('last_message_at')->limit($limit)->get();
 
         // Chat dengan prospek yang disapa agent: label "Prospek" + tahapnya.
-        $prospects = Prospect::whereIn('wa_chat_id', $chats->modelKeys())->get(['id', 'wa_chat_id', 'wa_status'])->keyBy('wa_chat_id');
+        $prospects = Prospect::whereIn('wa_chat_id', $chats->modelKeys())->get(['id', 'name', 'wa_chat_id', 'wa_status'])->keyBy('wa_chat_id');
+
+        // WhatsApp kadang mencatat sapaan ke nomor baru di chat berkode (@lid, tanpa nomor) dan balasannya di chat +62.
+        // Chat berkode itu diberi nama prospeknya; kalau chat balasannya juga tampil, cukup satu baris (yang +62).
+        $greeter = app(\App\Services\Agent\ProspectGreeter::class);
+        $isLid = fn (WaChat $chat) => ! $chat->phone || str_ends_with((string) $chat->chat_jid, '@lid');
+        $greetingOf = $chats->filter($isLid)
+            ->mapWithKeys(fn (WaChat $chat) => [$chat->getKey() => $greeter->prospectIdForGreetingChat($chat->getKey())])->filter();
+        $greetedProspects = $greetingOf->isEmpty() ? collect() : Prospect::whereIn('id', $greetingOf->values())->get(['id', 'name', 'wa_chat_id', 'wa_status'])->keyBy('id');
+        $chats = $chats->reject(function (WaChat $chat) use ($greetingOf, $greetedProspects, $chats) {
+            $prospect = $greetedProspects->get($greetingOf->get($chat->getKey()));
+
+            return $prospect && $prospect->wa_chat_id && $prospect->wa_chat_id !== $chat->getKey() && $chats->contains(fn ($c) => $c->getKey() === $prospect->wa_chat_id);
+        })->values();
 
         return $chats->map(fn (WaChat $chat) => [
                 'channel' => 'whatsapp',
                 'label' => 'WhatsApp',
                 'icon' => 'ri-whatsapp-line',
                 'color' => '#25D366',
-                'kind' => ($prospect = $prospects->get($chat->getKey())) ? 'Prospek · '.str_replace('WA: ', '', (string) $prospect->waLabel()) : 'Chat',
-                'name' => $chat->displayName(),
+                'kind' => ($prospect = $prospects->get($chat->getKey()) ?? $greetedProspects->get($greetingOf->get($chat->getKey())))
+                    ? 'Prospek · '.str_replace('WA: ', '', (string) $prospect->waLabel()) : 'Chat',
+                'name' => ($greeted = $greetedProspects->get($greetingOf->get($chat->getKey()))) ? $greeted->name : $chat->displayName(),
                 'account' => (string) ($devices[$chat->device_id] ?? ''),
                 'preview' => (string) $chat->last_message_preview,
                 'at' => $chat->last_message_at,

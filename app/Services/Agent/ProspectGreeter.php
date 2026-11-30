@@ -36,6 +36,12 @@ class ProspectGreeter
 
     private const GAP_MIN_MINUTES = 12;
 
+    private const GREET_TEXT_KEY = 'agent-greet-text:';
+
+    private const GREET_CHAT_KEY = 'agent-greet-chat:';
+
+    private const GREET_CHAT_OF_KEY = 'agent-greet-chat-of:';
+
     private const GAP_MAX_MINUTES = 18;
 
     private const RETRY_MINUTES = 15;
@@ -288,6 +294,11 @@ class ProspectGreeter
             return 'failed';
         }
 
+        // Teks sapaan disimpan supaya percakapannya bisa ditemukan lagi: WhatsApp kadang menaruh pesan ke nomor baru
+        // di chat berkode (@lid, mis. "180964420485179"), sedangkan balasannya masuk ke chat bernomor (+62...).
+        Cache::put(self::GREET_TEXT_KEY.$prospect->getKey(), ['text' => $text, 'at' => now()->toIso8601String()], now()->addDays(45));
+        Cache::forget(self::GREET_CHAT_KEY.$prospect->getKey());
+
         $prospect->forceFill($followup
             ? ['wa_status' => 'followed', 'wa_followed_at' => now()]
             : ['wa_status' => 'greeted', 'wa_greeted_at' => now(), 'wa_number' => $number, 'wa_note' => null, 'status' => 'contacted', 'contacted_at' => $prospect->contacted_at ?? now()]
@@ -391,18 +402,22 @@ class ProspectGreeter
         $chats = $this->chatsFor($prospects->pluck('wa_number')->all());
 
         foreach ($prospects as $prospect) {
-            $chat = $chats->get($prospect->wa_number);
+            // Balasan bisa masuk ke chat bernomor (+62...) ATAU ke chat berkode tempat sapaan terkirim (@lid).
+            $candidates = array_values(array_unique(array_filter([
+                $chats->get($prospect->wa_number)?->getKey(),
+                $this->greetingChatId($prospect),
+            ])));
 
-            if (! $chat) {
+            if ($candidates === []) {
                 continue;
             }
 
-            $reply = WaMessage::where('chat_id', $chat->getKey())->where('from_me', false)
+            $reply = WaMessage::whereIn('chat_id', $candidates)->where('from_me', false)
                 ->where('sent_at', '>=', $prospect->wa_greeted_at ?? now()->subYear())->latest('sent_at')->first();
 
             if (! $reply) {
                 if (! $prospect->wa_chat_id) {
-                    $prospect->forceFill(['wa_chat_id' => $chat->getKey()])->save();
+                    $prospect->forceFill(['wa_chat_id' => $candidates[0]])->save();
                 }
 
                 continue;
@@ -410,11 +425,63 @@ class ProspectGreeter
 
             $rejected = preg_match(self::REJECT, (string) $reply->body) === 1;
             $prospect->forceFill([
-                'wa_chat_id' => $chat->getKey(),
+                'wa_chat_id' => $reply->chat_id,
                 'wa_replied_at' => $reply->sent_at,
                 'wa_status' => $rejected ? 'rejected' : 'replied',
             ] + ($rejected ? ['status' => 'rejected'] : []))->save();
         }
+    }
+
+    /**
+     * Chat tempat sapaan agent benar-benar tercatat (bisa chat berkode @lid tanpa nomor). Dicari dari teks sapaan yang
+     * disimpan saat mengirim, lalu disimpan 45 hari (dua arah: prospek -> chat, chat -> prospek).
+     */
+    public function greetingChatId(Prospect $prospect): ?string
+    {
+        $cached = Cache::get(self::GREET_CHAT_KEY.$prospect->getKey());
+
+        if ($cached) {
+            return $cached;
+        }
+
+        $sent = Cache::get(self::GREET_TEXT_KEY.$prospect->getKey());
+        $devices = WaDevice::whereIn('branch_id', $this->officialBranchIds())->pluck('id');
+
+        if ($devices->isEmpty()) {
+            return null;
+        }
+
+        if (is_array($sent) && filled($sent['text'] ?? null)) {
+            $since = \Illuminate\Support\Carbon::parse($sent['at'])->subMinutes(2);
+            $chatId = WaMessage::whereIn('device_id', $devices)->where('from_me', true)
+                ->where('sent_at', '>=', $since)->where('sent_at', '<=', $since->copy()->addMinutes(30))
+                ->where('body', $sent['text'])->orderBy('sent_at')->value('chat_id');
+        } elseif ($prospect->wa_greeted_at) {
+            // Sapaan sebelum teksnya disimpan: pesan keluar pertama di chat baru tanpa nomor (@lid) dalam ±2 menit dari
+            // waktu sapaan. Jeda antar sapaan minimal 5 menit, jadi tidak tertukar dengan sapaan lain.
+            $at = $prospect->wa_greeted_at;
+            $chatId = WaMessage::whereIn('device_id', $devices)->where('from_me', true)
+                ->whereBetween('sent_at', [$at->copy()->subMinutes(2), $at->copy()->addMinutes(2)])
+                ->whereHas('chat', fn ($q) => $q->where('is_group', false)->where(fn ($w) => $w->whereNull('phone')->orWhere('chat_jid', 'like', '%@lid')))
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('wa_messages as earlier')->whereColumn('earlier.chat_id', 'wa_messages.chat_id')
+                    ->where('earlier.sent_at', '<', $at->copy()->subMinutes(2)))
+                ->orderBy('sent_at')->value('chat_id');
+        } else {
+            return null;
+        }
+
+        if ($chatId) {
+            Cache::put(self::GREET_CHAT_KEY.$prospect->getKey(), $chatId, now()->addDays(45));
+            Cache::put(self::GREET_CHAT_OF_KEY.$chatId, $prospect->getKey(), now()->addDays(45));
+        }
+
+        return $chatId;
+    }
+
+    /** Prospek yang disapa di chat ini (chat berkode @lid hasil sapaan), kalau ada. */
+    public function prospectIdForGreetingChat(string $chatId): ?string
+    {
+        return Cache::get(self::GREET_CHAT_OF_KEY.$chatId);
     }
 
     /** Pendaftar bizbos baru yang nomornya cocok dengan prospek -> "Jadi Pelanggan". Dicek tiap 10 menit. */
@@ -444,7 +511,11 @@ class ProspectGreeter
     {
         $number = User::normalizePhone($chat->phone ?: Str::before((string) $chat->chat_jid, '@'));
 
-        return Prospect::where(fn ($q) => $q->where('wa_chat_id', $chat->getKey())->when(strlen($number) >= 10, fn ($w) => $w->orWhere('wa_number', $number)))
+        $greeted = $this->prospectIdForGreetingChat($chat->getKey());
+
+        return Prospect::where(fn ($q) => $q->where('wa_chat_id', $chat->getKey())
+            ->when(strlen($number) >= 10, fn ($w) => $w->orWhere('wa_number', $number))
+            ->when($greeted, fn ($w) => $w->orWhere('id', $greeted)))
             ->whereIn('wa_status', ['greeted', 'followed', 'replied', 'interested'])->latest('wa_greeted_at')->first();
     }
 
