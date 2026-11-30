@@ -141,16 +141,38 @@ class ContentController extends Controller
             'start_date' => ['required', 'date', 'after_or_equal:today', 'before:'.now()->addYear()->toDateString()],
             'days' => ['required', 'integer', 'between:1,'.ContentAgent::MAX_DAYS],
             'per_day' => ['required', 'integer', 'between:1,'.ContentAgent::MAX_PER_DAY],
-        ]);
+            'topics' => ['nullable', 'string', 'max:2000'],
+            'topic_mix' => ['nullable', Rule::in(['mix', 'only'])],
+        ], [], ['topics' => 'Topik dari Anda']);
 
         try {
-            $count = $this->agent->startPlan(Carbon::parse($data['start_date']), (int) $data['days'], (int) $data['per_day'], $request->user());
+            $count = $this->agent->startPlan(Carbon::parse($data['start_date']), (int) $data['days'], (int) $data['per_day'], $request->user(),
+                $this->topicBrief((string) ($data['topics'] ?? ''), (string) ($data['topic_mix'] ?? 'mix')));
         } catch (RuntimeException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }
 
         return redirect()->route('superadmin.tools.content.index')
             ->with('success', "Agent sedang membuat {$count} konten. Daftar terisi bertahap, biasanya beberapa menit.");
+    }
+
+    /** Topik titipan admin -> arahan untuk Agent Konten (dicampur dengan ide AI, atau dipakai semua slot). */
+    private function topicBrief(string $raw, string $mix): ?string
+    {
+        $topics = collect(preg_split('/\R+/', $raw))->map(fn ($t) => trim((string) preg_replace('/^\s*(?:[-•*]|\d+[.)])\s*/u', '', strip_tags((string) $t))))
+            ->filter(fn ($t) => mb_strlen($t) >= 3)->unique()->take(30)->values();
+
+        if ($topics->isEmpty()) {
+            return null;
+        }
+
+        $lines = $topics->map(fn ($t, $i) => ($i + 1).'. '.mb_substr($t, 0, 200))->implode("\n");
+
+        return 'TOPIK TITIPAN ADMIN (prioritas). '
+            .($mix === 'only'
+                ? 'Pakai topik-topik ini untuk SEMUA slot, berurutan; kalau slot lebih banyak dari topik, buat sudut pandang lain dari topik yang sama. '
+                : 'Campur: kira-kira separuh slot memakai topik ini (setiap topik minimal sekali kalau slot cukup, sebar merata di tanggal yang berbeda), separuh lainnya ide kamu sendiri sesuai pilar. ')
+            .'Sesuaikan topik dengan pilar & format slot. Jangan menambah angka, data, atau klaim yang tidak ada di basis pengetahuan:'."\n".$lines;
     }
 
     public function planStatus(): JsonResponse

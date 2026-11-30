@@ -93,6 +93,18 @@
                                 </select>
                             </div>
                             <div class="col-12">
+                                <label class="form-label small text-muted mb-1">Topik dari Anda <span class="fw-normal">(opsional, satu per baris)</span></label>
+                                <textarea name="topics" rows="3" maxlength="2000" class="form-control"
+                                    placeholder="Contoh:&#10;Tips mengatur jadwal les saat liburan sekolah&#10;Cara menagih SPP tanpa canggung&#10;Promo pendaftaran awal tahun">{{ old('topics') }}</textarea>
+                            </div>
+                            <div class="col-12">
+                                <select name="topic_mix" class="form-select form-select-sm" aria-label="Porsi topik">
+                                    <option value="mix" @selected(old('topic_mix', 'mix') === 'mix')>Campur dengan ide AI (±separuh topik Anda)</option>
+                                    <option value="only" @selected(old('topic_mix') === 'only')>Pakai topik saya untuk semua konten</option>
+                                </select>
+                                <div class="form-text">Kosongkan kalau ingin AI menentukan semua topik sendiri.</div>
+                            </div>
+                            <div class="col-12">
                                 <button type="submit" class="btn btn-primary w-100" @disabled($planRunning)><i class="ri-magic-line"></i> Buat rencana</button>
                             </div>
                         </form>
