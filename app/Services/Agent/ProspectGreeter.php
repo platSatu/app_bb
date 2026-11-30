@@ -24,12 +24,15 @@ use Throwable;
  *  2. nomor HP valid (telepon kantor = bukan WhatsApp) dan belum dipakai prospek lain yang sudah disapa;
  *  3. belum pernah ada chat dengan nomor itu di nomor Official, dan nomornya belum terdaftar sebagai user bizbos;
  *  4. tiap prospek hanya disapa sekali (+ satu sapaan ulang kalau diaktifkan).
- * Sapaan: jam & hari kerja, kuota harian, jeda acak 12-18 menit. Balasan dilanjutkan WhatsAppAgent (BotRouter).
+ * Sapaan: jam & hari kerja, kuota harian, jeda acak yang menyesuaikan kuota (kuota dibagi rata di jam menyapa, minimal 5 menit). Balasan dilanjutkan WhatsAppAgent (BotRouter).
  */
 class ProspectGreeter
 {
     /** Balasan yang berarti tidak mau dihubungi lagi. */
     public const REJECT = '/\b(stop|berhenti|unsubscribe|tidak\s+(tertarik|perlu|minat|butuh|usah)|(gak|ga|nggak|enggak|engga)\s+(tertarik|minat|perlu|butuh|usah)|jangan\s+(hubungi|chat|kirim|wa)|salah\s+(sambung|nomor|orang)|bukan\s+(saya|kami))\b/iu';
+
+    /** Jeda terpendek antar sapaan (menit), berapa pun kuotanya, supaya nomor Official tidak terlihat seperti broadcast. */
+    private const GAP_FLOOR_MINUTES = 5;
 
     private const GAP_MIN_MINUTES = 12;
 
@@ -94,7 +97,7 @@ class ProspectGreeter
                 $result = $this->attempt($prospect, $device, $followup);
 
                 if ($result === 'sent') {
-                    $setting->forceFill(['greet_next_at' => now()->addMinutes(random_int(self::GAP_MIN_MINUTES, self::GAP_MAX_MINUTES))])->save();
+                    $setting->forceFill(['greet_next_at' => now()->addSeconds($this->nextGapSeconds($setting))])->save();
 
                     return ($followup ? 'Sapaan ulang' : 'Sapaan').' terkirim ke '.$prospect->name.'.';
                 }
@@ -337,6 +340,32 @@ class ProspectGreeter
             $hour < 18 => 'Selamat sore',
             default => 'Selamat malam',
         };
+    }
+
+    /**
+     * Rentang jeda antar sapaan (menit): kuota harian dibagi rata di jam menyapa, ±25% acak.
+     * Mis. 10:30–17:30 (420 menit): 30/hari ≈ 11–18 menit, 60/hari ≈ 5–9 menit. Tidak pernah di bawah GAP_FLOOR_MINUTES
+     * dan tidak lebih lama dari GAP_MAX_MINUTES.
+     *
+     * @return array{0: int, 1: int}
+     */
+    public function gapRange(SocialInboxSetting $setting): array
+    {
+        [$sh, $sm] = array_map('intval', explode(':', (string) ($setting->greet_start ?: '09:00')) + [0, 0]);
+        [$eh, $em] = array_map('intval', explode(':', (string) ($setting->greet_end ?: '15:00')) + [0, 0]);
+        $window = max(60, ($eh * 60 + $em) - ($sh * 60 + $sm));
+        $average = $window / max(1, (int) $setting->greet_daily);
+        $min = (int) max(self::GAP_FLOOR_MINUTES, min(self::GAP_MIN_MINUTES, floor($average * 0.75)));
+        $max = (int) max($min + 2, min(self::GAP_MAX_MINUTES, ceil($average * 1.25)));
+
+        return [$min, $max];
+    }
+
+    private function nextGapSeconds(SocialInboxSetting $setting): int
+    {
+        [$min, $max] = $this->gapRange($setting);
+
+        return random_int($min * 60, $max * 60);
     }
 
     public function inWindow(SocialInboxSetting $setting): bool

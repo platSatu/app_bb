@@ -80,7 +80,10 @@
                         </div>
                         <div class="col-12">
                             <ul class="small text-muted ps-3 mb-3">
-                                <li>Hanya prospek di antrean, skor tertinggi dulu, jeda acak 12–18 menit antar sapaan.</li>
+                                @php
+                                    [$gapMin, $gapMax] = app(\App\Services\Agent\ProspectGreeter::class)->gapRange($setting);
+                                @endphp
+                                <li>Hanya prospek di antrean, skor tertinggi dulu, jeda acak {{ $gapMin }}–{{ $gapMax }} menit antar sapaan (menyesuaikan kuota & jam).</li>
                                 <li>Sapaan pendek tanpa link: "Selamat siang, betul ini dengan …?". Balasan dilanjutkan Agent Bizbos.</li>
                                 <li>Dilewati otomatis: status bukan Baru, telepon kantor, nomor sudah pernah chat di nomor Official, nomor sudah terdaftar di bizbos.</li>
                                 <li>Menolak / STOP = tidak disapa lagi. Pendaftar baru dengan nomor yang sama = Jadi Pelanggan.</li>
