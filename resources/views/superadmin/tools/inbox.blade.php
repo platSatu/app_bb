@@ -22,7 +22,7 @@
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Channel">
             @foreach (InboxController::CHANNELS as $key => $label)
-                <a href="{{ route('superadmin.tools.inbox.index', ['channel' => $key, 'filter' => $filter, 'q' => $q ?: null]) }}"
+                <a href="{{ route('superadmin.tools.inbox.index', ['channel' => $key, 'filter' => $filter, 'period' => $date ? null : $period, 'date' => $date, 'q' => $q ?: null]) }}"
                     class="btn {{ $channel === $key ? 'btn-primary' : 'btn-outline-primary' }}">
                     @if ($key === 'whatsapp')
                         <i class="ri-whatsapp-line"></i>
@@ -36,6 +36,17 @@
 
         <form method="GET" class="d-flex gap-2 ms-auto">
             <input type="hidden" name="channel" value="{{ $channel }}">
+            <select name="period" class="form-select form-select-sm" aria-label="Periode"
+                onchange="this.form.querySelector('[name=date]').value = ''; this.form.submit()">
+                @if ($date)
+                    <option value="" selected>Tanggal dipilih</option>
+                @endif
+                @foreach (InboxController::PERIODS as $key => $label)
+                    <option value="{{ $key }}" @selected(! $date && $period === $key)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <input type="date" name="date" value="{{ $date }}" max="{{ now()->format('Y-m-d') }}" class="form-control form-control-sm" style="max-width: 150px"
+                aria-label="Pilih tanggal" title="Pilih tanggal tertentu" onchange="this.form.submit()">
             <select name="filter" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Filter">
                 @foreach (InboxController::FILTERS as $key => $label)
                     <option value="{{ $key }}" @selected($filter === $key)>{{ $label }}{{ $key === 'human' && $counts['human'] ? ' ('.$counts['human'].')' : '' }}</option>
@@ -50,7 +61,7 @@
         <div class="alert alert-warning py-2 small d-flex align-items-center gap-2">
             <i class="ri-user-voice-line fs-5"></i>
             <div class="flex-grow-1">{{ $counts['human'] }} percakapan butuh dijawab admin (komplain, pertanyaan di luar info AI, atau batas AI tercapai).</div>
-            <a href="{{ route('superadmin.tools.inbox.index', ['channel' => $channel, 'filter' => 'human']) }}" class="btn btn-sm btn-warning">Lihat</a>
+            <a href="{{ route('superadmin.tools.inbox.index', ['channel' => $channel, 'filter' => 'human', 'period' => 'all']) }}" class="btn btn-sm btn-warning">Lihat</a>
         </div>
     @endif
 
@@ -88,12 +99,24 @@
             @empty
                 <div class="list-group-item text-center text-muted py-5">
                     <i class="ri-inbox-line fs-1 d-block mb-2"></i>
-                    Belum ada percakapan untuk filter ini.
+                    @if ($period === 'date')
+                        Belum ada percakapan pada tanggal ini untuk filter ini.
+                    @elseif ($period === 'today')
+                        Belum ada percakapan hari ini untuk filter ini.
+                        <div class="mt-2"><a href="{{ route('superadmin.tools.inbox.index', ['channel' => $channel, 'filter' => $filter, 'period' => 'week']) }}" class="btn btn-sm btn-outline-primary">Lihat 7 hari terakhir</a></div>
+                    @else
+                        Belum ada percakapan untuk filter ini.
+                    @endif
                 </div>
             @endforelse
         </div>
-        @if ($rows->count() >= 100)
-            <div class="card-footer small text-muted">Menampilkan 100 percakapan terbaru. Pakai pencarian untuk yang lebih lama.</div>
+        @if ($rows->isNotEmpty())
+            <div class="card-footer small text-muted d-flex flex-wrap gap-2 align-items-center">
+                <span>{{ $rows->count() }} percakapan · {{ $date ? \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $date)->locale('id')->translatedFormat('d F Y') : InboxController::PERIODS[$period] }}{{ $rows->count() >= $limit ? ' (dibatasi '.$limit.' terbaru, pakai pencarian untuk yang lain)' : '' }}</span>
+                @if ($period === 'today')
+                    <a href="{{ route('superadmin.tools.inbox.index', ['channel' => $channel, 'filter' => $filter, 'period' => 'week']) }}" class="ms-auto">Lihat 7 hari terakhir</a>
+                @endif
+            </div>
         @endif
     </div>
 

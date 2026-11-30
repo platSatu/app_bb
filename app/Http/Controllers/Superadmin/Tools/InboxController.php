@@ -29,7 +29,12 @@ class InboxController extends Controller
 {
     private const LIST_LIMIT = 100;
 
+    /** "Hari ini" menampilkan semua chat hari ini; batas ini hanya pengaman. */
+    private const TODAY_LIMIT = 500;
+
     public const CHANNELS = ['all' => 'Semua', 'whatsapp' => 'WhatsApp', 'instagram' => 'Instagram', 'facebook' => 'Facebook', 'youtube' => 'YouTube'];
+
+    public const PERIODS = ['today' => 'Hari ini', 'week' => '7 hari', 'all' => 'Semua tanggal'];
 
     public const FILTERS = ['open' => 'Belum selesai', 'unread' => 'Belum dibaca', 'human' => 'Butuh admin', 'done' => 'Selesai', 'all' => 'Semua'];
 
@@ -41,21 +46,38 @@ class InboxController extends Controller
             'channel' => ['nullable', Rule::in(array_keys(self::CHANNELS))],
             'filter' => ['nullable', Rule::in(array_keys(self::FILTERS))],
             'q' => ['nullable', 'string', 'max:100'],
-        ]);
+            'period' => ['nullable', Rule::in(array_keys(self::PERIODS))],
+            'date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ], ['date.before_or_equal' => 'Tanggal tidak boleh melewati hari ini.']);
         $channel = $filters['channel'] ?? 'all';
         $filter = $filters['filter'] ?? 'open';
         $q = trim((string) ($filters['q'] ?? ''));
+        // Bawaan "Hari ini"; pencarian tanpa pilihan periode menelusuri semua tanggal.
+        // Tanggal tertentu (kalender) mengalahkan pilihan periode.
+        $date = $filters['date'] ?? null;
+        $period = $date ? 'date' : ($filters['period'] ?? ($q !== '' ? 'all' : 'today'));
+        $since = match ($period) {
+            'date' => \Carbon\Carbon::createFromFormat('Y-m-d', $date)->startOfDay(),
+            'today' => now()->startOfDay(),
+            'week' => now()->subDays(6)->startOfDay(),
+            default => null,
+        };
+        $until = $period === 'date' ? $since->copy()->endOfDay() : null;
+        $limit = in_array($period, ['today', 'date'], true) ? self::TODAY_LIMIT : self::LIST_LIMIT;
 
         $rows = collect()
-            ->merge($channel === 'all' || $channel === 'whatsapp' ? $this->whatsappRows($request, $filter, $q) : [])
-            ->merge($channel !== 'whatsapp' ? $this->socialRows($channel, $filter, $q) : [])
-            ->sortByDesc('at')->take(self::LIST_LIMIT)->values();
+            ->merge($channel === 'all' || $channel === 'whatsapp' ? $this->whatsappRows($request, $filter, $q, $since, $until, $limit) : [])
+            ->merge($channel !== 'whatsapp' ? $this->socialRows($channel, $filter, $q, $since, $until, $limit) : [])
+            ->sortByDesc('at')->take($limit)->values();
 
         return view('superadmin.tools.inbox', [
             'rows' => $rows,
             'channel' => $channel,
             'filter' => $filter,
             'q' => $q,
+            'period' => $period,
+            'date' => $date,
+            'limit' => $limit,
             'setting' => SocialInboxSetting::current(),
             'accounts' => SocialAccount::orderBy('platform')->orderBy('name')->get(),
             'hasWhatsapp' => $this->access->ownerHas($request->user(), 'whatsapp'),
@@ -169,7 +191,7 @@ class InboxController extends Controller
     }
 
     /** Chat WhatsApp di device milik branch superadmin sendiri (paket WhatsApp aktif). Grup tidak ditampilkan. */
-    private function whatsappRows(Request $request, string $filter, string $q): Collection
+    private function whatsappRows(Request $request, string $filter, string $q, ?\Carbon\CarbonInterface $since, ?\Carbon\CarbonInterface $until, int $limit): Collection
     {
         if (in_array($filter, ['done', 'human'], true)) {
             return collect(); // status selesai / butuh admin WhatsApp diatur di Device & Inbox
@@ -184,10 +206,12 @@ class InboxController extends Controller
         $devices = WaDevice::whereIn('branch_id', $branchIds)->pluck('name', 'id');
 
         $chats = WaChat::whereIn('device_id', $devices->keys())->where('is_group', false)->whereNotNull('last_message_at')
+            ->when($since, fn ($query) => $query->where('last_message_at', '>=', $since))
+            ->when($until, fn ($query) => $query->where('last_message_at', '<=', $until))
             ->when($filter === 'unread', fn ($query) => $query->where('unread_count', '>', 0))
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', '%'.addcslashes($q, '%_\\').'%')
                 ->orWhere('phone', 'like', '%'.addcslashes(preg_replace('/\D/', '', $q) ?: $q, '%_\\').'%')))
-            ->orderByDesc('last_message_at')->limit(self::LIST_LIMIT)->get();
+            ->orderByDesc('last_message_at')->limit($limit)->get();
 
         // Chat dengan prospek yang disapa agent: label "Prospek" + tahapnya.
         $prospects = Prospect::whereIn('wa_chat_id', $chats->modelKeys())->get(['id', 'wa_chat_id', 'wa_status'])->keyBy('wa_chat_id');
@@ -210,7 +234,7 @@ class InboxController extends Controller
             ]);
     }
 
-    private function socialRows(string $channel, string $filter, string $q): Collection
+    private function socialRows(string $channel, string $filter, string $q, ?\Carbon\CarbonInterface $since, ?\Carbon\CarbonInterface $until, int $limit): Collection
     {
         return SocialThread::with('account')
             ->when($channel !== 'all', fn ($query) => $query->whereHas('account', fn ($a) => $a->where('platform', $channel)))
@@ -222,7 +246,9 @@ class InboxController extends Controller
                 ->orWhere('contact_handle', 'like', '%'.addcslashes(ltrim($q, '@'), '%_\\').'%')
                 ->orWhere('last_preview', 'like', '%'.addcslashes($q, '%_\\').'%')))
             ->whereNotNull('last_message_at')
-            ->orderByDesc('last_message_at')->limit(self::LIST_LIMIT)->get()
+            ->when($since, fn ($query) => $query->where('last_message_at', '>=', $since))
+            ->when($until, fn ($query) => $query->where('last_message_at', '<=', $until))
+            ->orderByDesc('last_message_at')->limit($limit)->get()
             ->filter(fn (SocialThread $thread) => $thread->account !== null)
             ->map(fn (SocialThread $thread) => [
                 'channel' => $thread->account->platform,
