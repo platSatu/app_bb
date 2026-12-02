@@ -74,14 +74,30 @@ class ProspectAgentSetting extends Model
         ])->refresh();
     }
 
-    /** Area yang diutamakan: dua dari setiap tiga giliran jatuh ke area yang namanya memuat kata ini. */
-    public const PRIORITY_AREA = 'jakarta';
+    /**
+     * Area yang diutamakan (Jabodetabek): dua dari setiap tiga giliran jatuh ke area yang namanya memuat salah satu
+     * kata ini (tanpa beda huruf besar/kecil), mis. "Jakarta Barat", "Tangerang Selatan", "Cikarang, Bekasi".
+     */
+    public const PRIORITY_AREAS = ['jakarta', 'bogor', 'depok', 'tangerang', 'bekasi'];
+
+    public static function isPriorityArea(string $city): bool
+    {
+        $city = mb_strtolower($city);
+
+        foreach (self::PRIORITY_AREAS as $area) {
+            if (str_contains($city, $area)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * Daftar giliran kata kunci × area, disusun bergiliran supaya setiap hari menyentuh area & segmen berbeda:
      *  - kata kunci dari tiap segmen diselang-seling (musik, bahasa, bimbel, musik, ...);
      *  - area bergeser satu tiap giliran, dan setiap pasangan kata kunci × area tetap muncul tepat sekali;
-     *  - area prioritas (Jakarta) mendapat 2 dari setiap 3 giliran selama masih ada.
+     *  - area prioritas (Jabodetabek, lihat PRIORITY_AREAS) mendapat 2 dari setiap 3 giliran selama masih ada.
      *
      * @return array<int, array{segment: string, keyword: string, city: string}>
      */
@@ -118,7 +134,7 @@ class ProspectAgentSetting extends Model
             return [];
         }
 
-        $priority = array_values(array_filter($cities, fn ($city) => str_contains(mb_strtolower($city), self::PRIORITY_AREA)));
+        $priority = array_values(array_filter($cities, fn ($city) => self::isPriorityArea((string) $city)));
         $others = array_values(array_diff($cities, $priority));
         $queue = fn (array $areas) => $this->rotate($keywords, $areas);
 
