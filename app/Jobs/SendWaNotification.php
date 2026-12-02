@@ -113,7 +113,10 @@ class SendWaNotification implements ShouldQueue
         ], $interactive ? \App\Support\ScheduleBotText::reminderFooter($student, $soon) : '');
     }
 
-    /** Rekap H-1 untuk satu pengajar: semua pertemuannya besok di satu branch, lengkap dengan murid. */
+    /**
+     * Rekap H-1 untuk satu pengajar: semua pertemuannya besok di satu branch, lengkap dengan murid. $interactive (chatbot
+     * nyala): tiap murid diberi tanda jawaban pengingatnya (✅ konfirmasi, ❓ belum, ❌ izin) dan rekap bisa dibalas.
+     */
     public static function teacherRecap(ScheduleTeacher $teacher, Collection $sessions, bool $interactive = false): bool
     {
         $first = $sessions->first();
@@ -123,7 +126,7 @@ class SendWaNotification implements ShouldQueue
             'pengajar' => $teacher->name,
             'hari_tanggal' => $first->start_at->translatedFormat('l, d F Y'),
             'jumlah' => $sessions->count(),
-            'daftar_sesi' => $sessions->map(fn (ScheduleSession $s) => self::sessionLine($s))->join("\n\n"),
+            'daftar_sesi' => $sessions->map(fn (ScheduleSession $s) => self::sessionLine($s, $interactive))->join("\n\n"),
         ], $interactive ? \App\Support\ScheduleBotText::recapFooter() : '');
     }
 
@@ -187,6 +190,16 @@ class SendWaNotification implements ShouldQueue
         self::schedule('admin_checkin', $session->branch_id, $session->branch?->user?->handphone, $vars);
     }
 
+    /** Murid tercatat tidak hadir tanpa keterangan (alpa): kabar ke murid / orang tua. */
+    public static function absent(ScheduleAttendance $attendance): bool
+    {
+        $attendance->load(['student', 'session.branch:id,name', 'session.teacher:id,name', 'session.room:id,name', 'session.grade.category.subject']);
+        $student = $attendance->student;
+
+        return self::schedule('schedule_absent', $attendance->session->branch_id, $student?->phone,
+            [...self::sessionVars($attendance->session), 'murid' => $student?->name, 'sapaan' => $student?->guardian_name ?: $student?->name]);
+    }
+
     /** Satu pintu notifikasi Jadwal: sakelar & nomor dicek di queue(), isi pesan dari template branch (bisa diubah owner). */
     private static function schedule(string $kind, string $branchId, ?string $phone, array $vars, string $footer = ''): bool
     {
@@ -208,12 +221,19 @@ class SendWaNotification implements ShouldQueue
         ];
     }
 
-    /** Satu sesi dalam satu-dua baris, dipakai rekap & info perubahan. */
-    private static function sessionLine(ScheduleSession $session): string
+    /** Satu sesi dalam satu-dua baris, dipakai rekap & info perubahan. $marks: tanda jawaban pengingat per murid. */
+    private static function sessionLine(ScheduleSession $session, bool $marks = false): string
     {
+        $mark = fn (ScheduleAttendance $a) => match (true) {
+            ! $marks => '',
+            $a->status === ScheduleAttendance::STATUS_EXCUSED => ' ❌',
+            $a->response === ScheduleAttendance::RESPONSE_CONFIRMED => ' ✅',
+            default => ' ❓',
+        };
+
         return '🕐 '.$session->start_at->translatedFormat('D, d M').' · '.$session->timeRange().' · Ruang '.($session->room?->name ?? '-')."\n"
             .'📚 '.$session->grade?->label()."\n"
-            .'👥 '.($session->attendances->pluck('student.name')->filter()->join(', ') ?: 'Belum ada murid');
+            .'👥 '.($session->attendances->filter(fn ($a) => $a->student?->name)->map(fn ($a) => $a->student->name.$mark($a))->join(', ') ?: 'Belum ada murid');
     }
 
     public function handle(WaGateway $wa): void

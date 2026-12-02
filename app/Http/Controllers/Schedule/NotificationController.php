@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Schedule;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Schedule\Concerns\InScheduleArea;
+use App\Models\User;
 use App\Models\UserBranch;
 use App\Models\WaDevice;
 use App\Services\Subscription\AppAccess;
@@ -24,7 +25,7 @@ class NotificationController extends Controller
 
     public function index(Request $request): View|RedirectResponse
     {
-        $branches = $this->branches($request)->orderBy('name')->get(['id', 'name', 'status', 'wa_notify']);
+        $branches = $this->branches($request)->orderBy('name')->get(['id', 'name', 'status', 'wa_notify', 'latitude', 'longitude']);
 
         if ($branches->isEmpty()) {
             return $this->branchRequired();
@@ -38,6 +39,10 @@ class NotificationController extends Controller
             'branches' => $branches->filter(fn (UserBranch $branch) => in_array($branch->id, $whatsapp, true))->values(),
             'connected' => WaDevice::connectedByBranch(),
             'adminPhone' => $request->user()->handphone,
+            // Nomor admin = nomor WhatsApp branch: pesan dari HP itu dianggap pesan sendiri, jadi menu admin tidak bisa dipakai.
+            'samePhone' => WaDevice::whereIn('branch_id', $branches->modelKeys())->get(['branch_id', 'phone'])
+                ->filter(fn (WaDevice $device) => User::normalizePhone($device->phone) !== '' && User::normalizePhone($device->phone) === User::normalizePhone($request->user()->handphone))
+                ->pluck('branch_id')->flip()->all(),
             'hasPin' => filled($request->user()->wa_pin),
         ]);
     }

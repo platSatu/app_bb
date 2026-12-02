@@ -109,8 +109,10 @@
                                 Pengingat les bisa langsung dibalas orang tua: <strong>1</strong> konfirmasi hadir, <strong>2</strong> berhalangan
                                 (lalu isi alasan dan, untuk pengingat H-1, ajukan ganti hari ke jadwal pengajar yang masih kosong).
                                 Pengajuan ganti hari dikirim ke WhatsApp Anda untuk disetujui atau ditolak, dan juga muncul di tab <strong>Ganti Hari</strong>.
-                                Pengajar juga bisa membalas rekap H-1 (siap / berhalangan) dan mengabsen murid lewat WhatsApp setelah scan QR tempat
-                                (kelas online: cukup balas "1" saat mulai mengajar). Orang tua dikabari kalau jadwal dipindah atau dibatalkan.
+                                Pengajar juga bisa membalas rekap H-1 (siap / berhalangan) dan mengabsen murid lewat WhatsApp setelah absen datang:
+                                scan QR tempat, atau link lokasi yang dikirim saat sesi mulai (kelas online: cukup balas "1"). Kalau absen belum diisi,
+                                pengajar diingatkan paling banyak 3 kali lalu Anda dikabari. Murid yang belum konfirmasi les besok dikirim ke Anda jam 20.00.
+                                Orang tua dikabari kalau jadwal dipindah atau dibatalkan.
                                 Semua jawaban tercatat sama seperti di website.
                                 Pengingat les H-1 / sebelum les di bawah juga perlu dinyalakan.
                             </div>
@@ -121,6 +123,19 @@
                                     <i class="ri-error-warning-line text-warning"></i> Isi nomor WhatsApp di profil Anda dulu supaya bisa menyetujui pengajuan lewat WhatsApp.
                                 @endif
                             </div>
+                            @if (isset($samePhone[$branch->id]))
+                                <div class="alert alert-danger small py-2 mt-2 mb-0">
+                                    <i class="ri-error-warning-line"></i> Nomor WhatsApp Anda <strong>sama</strong> dengan nomor WhatsApp branch ini. Pesan untuk admin
+                                    (pengajuan, laporan, menu) jadi terkirim ke nomor itu sendiri dan balasan dari HP itu tidak dibaca bot.
+                                    Ganti nomor WhatsApp di <a href="{{ route('profile.edit') }}" class="alert-link">profil Anda</a> dengan nomor pribadi.
+                                </div>
+                            @endif
+                            @unless ($branch->hasPlaceLocation())
+                                <div class="alert alert-warning small py-2 mt-2 mb-0">
+                                    <i class="ri-map-pin-line"></i> Titik lokasi tempat les belum diisi, jadi absen datang pengajar belum dicek lokasinya.
+                                    Atur di <a href="{{ route('settings.branches.edit', $branch) }}" class="alert-link">Settings › Branch</a>.
+                                </div>
+                            @endunless
                         </div>
                         <div class="form-check form-switch mb-0 pt-1">
                             <input type="checkbox" role="switch" class="form-check-input" style="width: 2.75em; height: 1.4em" id="sw-{{ $branch->id }}-bot"

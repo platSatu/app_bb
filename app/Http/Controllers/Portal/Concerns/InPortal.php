@@ -14,7 +14,8 @@ use Illuminate\Support\Collection;
 /** Data portal selalu dimulai dari murid/pengajar milik akun yang sedang masuk, di branch yang paket Jadwal-nya aktif. */
 trait InPortal
 {
-    protected const SESSION_WITH = ['branch:id,name', 'teacher:id,name', 'room:id,name', 'grade:id,name,category_id', 'grade.category:id,name,subject_id', 'grade.category.subject:id,name'];
+    // Titik lokasi branch & is_online ruang ikut dimuat untuk ScheduleSession::awaitingArrival().
+    protected const SESSION_WITH = ['branch:id,name,latitude,longitude', 'teacher:id,name', 'room:id,name,is_online', 'grade:id,name,category_id', 'grade.category:id,name,subject_id', 'grade.category.subject:id,name'];
 
     private const COLORS = ['primary', 'success', 'warning', 'info', 'danger', 'secondary'];
 

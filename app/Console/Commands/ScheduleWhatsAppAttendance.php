@@ -14,7 +14,8 @@ use Illuminate\Console\Command;
 /**
  * Absen lewat chatbot WhatsApp Jadwal, dijalankan tiap menit (hanya branch yang sakelar chatbot-nya nyala):
  *  1. kelas online menjelang mulai -> pengajar diminta balas 1 untuk absen datang;
- *  2. sesi yang sudah dimulai & pengajarnya sudah absen datang -> daftar murid yang belum diabsen dikirim ke pengajar;
+ *  2. sesi yang sudah dimulai & masih ada murid "belum diisi": pengajar yang sudah absen datang dikirimi daftar murid,
+ *     lalu tangga pengingat (TeacherBot::remind: link absen datang / daftar murid, maks 3 pesan, lalu admin dikabari);
  *  3. sesi yang semua muridnya sudah diabsen lewat WhatsApp -> ditutup otomatis (complete(), honor dihitung).
  * Setiap pesan hanya sekali per sesi (penanda di TeacherBot), jadi aman dijalankan berulang.
  */
@@ -48,12 +49,11 @@ class ScheduleWhatsAppAttendance extends Command
                 $bot->promptOnlineStart($session) && $sent++;
             });
 
-        $scheduled()->whereNotNull('teacher_checked_in_at')
-            ->where('start_at', '<=', now())->where('end_at', '>=', now()->subHours(TeacherBot::ATTEND_GRACE_HOURS))
+        $scheduled()->where('start_at', '<=', now())->where('end_at', '>=', now()->subHours(TeacherBot::ATTEND_GRACE_HOURS))
             ->whereHas('attendances', fn ($q) => $q->where('status', ScheduleAttendance::STATUS_PENDING))
             ->orderBy('start_at')->limit(200)->get()
             ->each(function (ScheduleSession $session) use ($bot, &$sent) {
-                $bot->promptAttendance($session) && $sent++;
+                (($session->teacher_checked_in_at && $bot->promptAttendance($session)) || $bot->remind($session)) && $sent++;
             });
 
         $scheduled()->where('start_at', '<=', now())

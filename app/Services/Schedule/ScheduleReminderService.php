@@ -9,6 +9,8 @@ use App\Models\ScheduleTeacher;
 use App\Models\UserBranch;
 use App\Services\WhatsApp\Schedule\ScheduleBot;
 use App\Services\WhatsApp\Schedule\TeacherBot;
+use App\Support\ScheduleBotText;
+use App\Support\ScheduleNotice;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -49,7 +51,7 @@ class ScheduleReminderService
     {
         $sent = 0;
 
-        $this->sessions($branch, $between)->get()->sortBy('start_at')->groupBy('teacher_id')->each(function ($sessions) use (&$sent) {
+        $this->sessions($branch, $between, withExcused: true)->get()->sortBy('start_at')->groupBy('teacher_id')->each(function ($sessions) use (&$sent) {
             $teacher = $sessions->first()->teacher;
 
             if ($teacher?->phone && $this->once('schedule-recap:'.$teacher->getKey().':'.today()->toDateString(), fn () => $this->recap($teacher, $sessions->values()))) {
@@ -58,6 +60,28 @@ class ScheduleReminderService
         });
 
         return $sent;
+    }
+
+    /**
+     * Murid yang belum menjawab pengingat les pada rentang $between (biasanya besok): satu pesan ke nomor admin,
+     * sekali sehari, hanya kalau memang ada. Murid tetap ada di daftar absen pengajar, jawabannya hanya informasi.
+     */
+    public function unconfirmed(UserBranch $branch, array $between): int
+    {
+        $lines = $this->sessions($branch, $between)->get()->sortBy('start_at')
+            ->flatMap(fn (ScheduleSession $session) => $session->attendances->where('status', ScheduleAttendance::STATUS_PENDING)->whereNull('response')
+                ->map(fn (ScheduleAttendance $a) => '• '.$a->student?->name.' · '.$session->start_at->format('H.i').' '.$session->grade?->label().' ('.($session->teacher?->name ?? '-').')'))
+            ->values()->all();
+
+        if ($lines === []) {
+            return 0;
+        }
+
+        $admin = RescheduleService::adminPhone(UserBranch::with('user:id,handphone')->find($branch->getKey()));
+        $text = ScheduleBotText::adminUnconfirmed($between[0], $lines);
+
+        return $this->once('schedule-unconfirmed:'.$branch->getKey().':'.today()->toDateString(),
+            fn () => SendWaNotification::queue($branch->getKey(), ScheduleNotice::BOT, $admin, $text)) ? 1 : 0;
     }
 
     /** Jumlah murid & pengajar yang akan dikirimi (untuk konfirmasi sebelum kirim manual). */
@@ -73,7 +97,9 @@ class ScheduleReminderService
 
     private function lesson(ScheduleSession $session, ScheduleAttendance $attendance, bool $soon): bool
     {
-        $interactive = $this->students->canPrompt($session->branch_id, $attendance->student->phone);
+        // Yang sudah konfirmasi cukup diingatkan tanpa pertanyaan. Pengingat sebelum les menggantikan pengingat H-1
+        // yang belum dijawab (lihat ScheduleBot::canPrompt), jadi orang tua yang diam tetap ditanya sekali lagi.
+        $interactive = $attendance->response === null && $this->students->canPrompt($session->branch_id, $attendance->student->phone, $attendance);
 
         if (! SendWaNotification::lesson($session, $attendance->student, $soon, $interactive)) {
             return false;
@@ -97,10 +123,11 @@ class ScheduleReminderService
         return true;
     }
 
-    private function sessions(UserBranch $branch, array $between): Builder
+    /** $withExcused: murid izin ikut dimuat (rekap pengajar menandainya ❌); pengingat murid tidak pernah ke murid izin. */
+    private function sessions(UserBranch $branch, array $between, bool $withExcused = false): Builder
     {
         return ScheduleSession::with(['branch:id,name', 'teacher:id,name,phone', 'room:id,name', 'grade:id,name,category_id', 'grade.category:id,name,subject_id', 'grade.category.subject:id,name',
-            'attendances' => fn ($q) => $q->where('status', '!=', ScheduleAttendance::STATUS_EXCUSED)->with('student:id,name,phone,guardian_name')])
+            'attendances' => fn ($q) => $q->when(! $withExcused, fn ($q) => $q->where('status', '!=', ScheduleAttendance::STATUS_EXCUSED))->with('student:id,name,phone,guardian_name')])
             ->where('branch_id', $branch->getKey())
             ->where('status', ScheduleSession::STATUS_SCHEDULED)
             ->whereBetween('start_at', $between);

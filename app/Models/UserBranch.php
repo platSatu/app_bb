@@ -130,6 +130,37 @@ class UserBranch extends Model
         return $this->latitude !== null && $this->longitude !== null;
     }
 
+    /**
+     * Cek lokasi HP pengajar saat absen datang (scan QR tempat / link absen datang dari WhatsApp): harus dalam
+     * PLACE_RADIUS_METERS dari titik lokasi, dikurangi sedikit toleransi akurasi. Tanpa titik lokasi = tidak dicek.
+     *
+     * @return array{0: ?string, 1: ?int} [pesan penolakan atau null, jarak meter]
+     */
+    public function placeProblem(mixed $latitude, mixed $longitude, mixed $accuracy): array
+    {
+        if (! $this->hasPlaceLocation()) {
+            return [null, null];
+        }
+
+        if (! is_numeric($latitude) || ! is_numeric($longitude) || abs((float) $latitude) > 90 || abs((float) $longitude) > 180) {
+            return ['Izinkan akses lokasi (GPS) di browser dulu ya. Absen di tempat les perlu memastikan Anda berada di lokasi.', null];
+        }
+
+        $accuracy = is_numeric($accuracy) ? (float) $accuracy : 9999;
+
+        if ($accuracy > self::PLACE_MAX_ACCURACY_METERS) {
+            return ['Lokasi HP Anda belum akurat (sekitar '.(int) round($accuracy).' m). Nyalakan GPS / mode akurasi tinggi, tunggu sebentar, lalu coba lagi.', null];
+        }
+
+        $distance = $this->distanceTo((float) $latitude, (float) $longitude);
+
+        if ($distance - min($accuracy, 50) > self::PLACE_RADIUS_METERS) {
+            return ['Anda terdeteksi sekitar '.$distance.' m dari tempat les. Absen hanya bisa dilakukan di lokasi ya.', $distance];
+        }
+
+        return [null, $distance];
+    }
+
     /** Jarak (meter, haversine) dari titik lokasi tempat les. */
     public function distanceTo(float $latitude, float $longitude): int
     {

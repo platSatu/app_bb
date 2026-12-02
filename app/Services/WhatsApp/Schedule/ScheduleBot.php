@@ -61,13 +61,23 @@ class ScheduleBot
             && app(AppAccess::class)->branchActive($branch->getKey(), 'schedules');
     }
 
-    /** Pengingat boleh dibuat bisa-dibalas: bot nyala dan nomor ini tidak sedang di tengah percakapan lain. */
-    public function canPrompt(string $branchId, ?string $phone): bool
+    /**
+     * Pengingat boleh dibuat bisa-dibalas: bot nyala dan nomor ini tidak sedang di tengah percakapan lain.
+     * $replace: pengingat untuk les yang sama boleh menggantikan pengingat sebelumnya yang belum dijawab sama sekali
+     * (mis. pengingat sebelum les menggantikan pengingat H-1 yang didiamkan), tapi tidak pernah memotong percakapan lain.
+     */
+    public function canPrompt(string $branchId, ?string $phone, ?ScheduleAttendance $replace = null): bool
     {
         $phone = User::normalizePhone($phone);
 
-        return $phone !== '' && self::enabled($branchId)
-            && ! Conversation::where('branch_id', $branchId)->where('phone', $phone)->active()->exists();
+        if ($phone === '' || ! self::enabled($branchId)) {
+            return false;
+        }
+
+        $current = Conversation::where('branch_id', $branchId)->where('phone', $phone)->active()->first();
+
+        return $current === null || ($replace !== null && $current->role === Conversation::ROLE_STUDENT
+            && $current->step === Conversation::STEP_CONFIRM && $current->context('attendance_id') === $replace->getKey());
     }
 
     /** Dipanggil setelah pengingat les (yang sudah memuat pilihan 1 / 2) diantrekan ke nomor murid. */

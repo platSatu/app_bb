@@ -18,6 +18,7 @@ use App\Support\ScheduleNotice;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use RuntimeException;
 
 /**
@@ -26,7 +27,10 @@ use RuntimeException;
  *  - absen murid lewat WhatsApp, PENGGANTI scan kartu murid: baru dikirim setelah pengajar absen datang
  *    (scan QR tempat di lokasi, atau "mulai" untuk kelas online) dan sesinya sudah dimulai. Murid yang sudah
  *    discan QR tidak ditanya lagi. Begitu semua murid punya status, sesi ditutup otomatis lewat complete();
- *  - kelas online: pengajar dikirimi pesan menjelang sesi, balas 1 = absen datang.
+ *  - kelas online: pengajar dikirimi pesan menjelang sesi, balas 1 = absen datang;
+ *  - kelas tatap muka yang belum absen datang: dikirimi link absen datang (lokasi HP dicek, lihat ArrivalController);
+ *  - tangga pengingat (remind): saat sesi mulai, 15 menit sebelum selesai, saat selesai -- maks 3 pesan ke pengajar --
+ *    lalu admin dikabari sekali 15 menit setelah sesi selesai kalau absen masih belum lengkap.
  * Setiap balasan dicek ulang: nomor = nomor pengajar sesi itu, sesi masih terjadwal & masih dalam waktunya.
  */
 class TeacherBot
@@ -39,17 +43,34 @@ class TeacherBot
     /** Balasan absen masih diterima sampai sekian jam setelah sesi berakhir. */
     public const ATTEND_GRACE_HOURS = 2;
 
+    /** Tangga pengingat: pengingat ke-2 sekian menit sebelum sesi selesai, admin dikabari sekian menit setelah selesai. */
+    private const REMIND_BEFORE_END_MINUTES = 15;
+
+    private const ADMIN_AFTER_END_MINUTES = 15;
+
+    private const STAGE_ADMIN = 4;
+
     public function __construct(private readonly ScheduleSessionService $sessions, private readonly ReplyIntent $intent)
     {
     }
 
-    /** Bot nyala dan nomor ini sedang tidak di tengah percakapan lain. */
-    public function canPrompt(string $branchId, ?string $phone): bool
+    /**
+     * Bot nyala dan nomor ini sedang tidak di tengah percakapan lain. $replace: pengingat untuk sesi yang sama boleh
+     * menggantikan pertanyaan pertamanya yang belum dijawab (absen / "balas 1"), tapi tidak memotong yang sedang diisi.
+     */
+    public function canPrompt(string $branchId, ?string $phone, ?ScheduleSession $replace = null): bool
     {
         $phone = User::normalizePhone($phone);
 
-        return $phone !== '' && ScheduleBot::enabled($branchId)
-            && ! Conversation::where('branch_id', $branchId)->where('phone', $phone)->active()->exists();
+        if ($phone === '' || ! ScheduleBot::enabled($branchId)) {
+            return false;
+        }
+
+        $current = Conversation::where('branch_id', $branchId)->where('phone', $phone)->active()->first();
+
+        return $current === null || ($replace !== null && $current->role === Conversation::ROLE_TEACHER
+            && in_array($current->step, [Conversation::STEP_ATTEND, Conversation::STEP_ONLINE_START], true)
+            && $current->context('session_id') === $replace->getKey());
     }
 
     /** Dipanggil setelah rekap H-1 (yang sudah memuat pilihan 1 / 2) diantrekan ke pengajar. */
@@ -81,7 +102,61 @@ class TeacherBot
             return false;
         }
 
-        return $this->send($session, $phone, Conversation::STEP_ATTEND, Text::attendPrompt($session->teacher->name, $session, $names), $key);
+        return $this->send($session, $phone, Conversation::STEP_ATTEND, Text::attendPrompt($session->teacher->name, $session, $names), $key)
+            && $this->markStage($session, max(1, $this->dueStage($session)));
+    }
+
+    /**
+     * Tangga pengingat absen satu sesi yang sudah dimulai & masih ada murid "belum diisi" (dipanggil tiap menit).
+     * Tahap 1 saat mulai, 2 sekian menit sebelum selesai, 3 saat selesai: isinya menyesuaikan keadaan -- link absen
+     * datang (tatap muka), "balas 1" (online), atau daftar murid (sudah absen datang). Tahap yang terlewat tidak
+     * dikirim ulang, jadi pengajar paling banyak menerima 3 pesan. Tahap 4: admin dikabari sekali.
+     */
+    public function remind(ScheduleSession $session): bool
+    {
+        $session->loadMissing(['teacher:id,name,phone,status', 'room:id,is_online', 'grade.category.subject', 'attendances.student:id,name']);
+        $stage = $this->dueStage($session);
+        $pending = $session->attendances->where('status', ScheduleAttendance::STATUS_PENDING)->pluck('student.name')->filter()->values()->all();
+
+        if ($stage <= (int) Cache::get($this->stageKey($session), 0) || $pending === [] || $session->status !== ScheduleSession::STATUS_SCHEDULED
+            || $session->teacher?->status !== ScheduleTeacher::STATUS_ACTIVE || $session->end_at->copy()->addHours(self::ATTEND_GRACE_HOURS)->isPast()) {
+            return false;
+        }
+
+        if ($stage === self::STAGE_ADMIN) {
+            $branch = UserBranch::with('user:id,handphone')->find($session->branch_id);
+            $this->markStage($session, $stage);
+
+            return SendWaNotification::queue($session->branch_id, ScheduleNotice::BOT, RescheduleService::adminPhone($branch),
+                Text::adminAttendanceMissing($session, $session->teacher_checked_in_at !== null, route('schedules.sessions.show', $session)));
+        }
+
+        $phone = User::normalizePhone($session->teacher->phone);
+
+        // Sedang di percakapan lain (mis. mengabsen sesi sebelumnya): dicoba lagi putaran berikutnya.
+        if (! $this->canPrompt($session->branch_id, $phone, $session)) {
+            return false;
+        }
+
+        // Isi pengingat menyesuaikan keadaan. Belum absen datang & sesi sudah selesai: link yang sama, isinya minta persetujuan admin.
+        $again = $stage > 1;
+        $ended = now()->gte($session->end_at);
+        $sent = match (true) {
+            $session->teacher_checked_in_at !== null => $this->send($session, $phone, Conversation::STEP_ATTEND,
+                ($again ? Text::attendReminder() : '').Text::attendPrompt($session->teacher->name, $session, $pending), 'wa-absen-prompt:'.$session->getKey()),
+            $session->room?->is_online && ! $ended => $this->send($session, $phone, Conversation::STEP_ONLINE_START,
+                ($again ? Text::attendReminder() : '').Text::onlineStartPrompt($session->teacher->name, $session), 'wa-online-start:'.$session->getKey()),
+            default => SendWaNotification::queue($session->branch_id, ScheduleNotice::BOT, $phone,
+                Text::arrivalPrompt($session->teacher->name, $session, self::arrivalLink($session), $again, $ended)),
+        };
+
+        return $sent && $this->markStage($session, $stage);
+    }
+
+    /** Link bertanda tangan untuk halaman absen datang (lihat ArrivalController), berlaku sampai absen ditutup. */
+    public static function arrivalLink(ScheduleSession $session, string $route = 'portal.arrival'): string
+    {
+        return URL::temporarySignedRoute($route, $session->end_at->copy()->addHours(self::ATTEND_GRACE_HOURS), ['session' => $session->getKey()]);
     }
 
     /** Kelas online menjelang mulai: minta pengajar menekan 1 untuk absen datang. */
@@ -96,7 +171,9 @@ class TeacherBot
             return false;
         }
 
-        return $this->send($session, $phone, Conversation::STEP_ONLINE_START, Text::onlineStartPrompt($session->teacher->name, $session), $key);
+        // Pesan menjelang sesi online dihitung sebagai tahap 1 tangga pengingat, jadi tidak diulang saat sesi mulai.
+        return $this->send($session, $phone, Conversation::STEP_ONLINE_START, Text::onlineStartPrompt($session->teacher->name, $session), $key)
+            && $this->markStage($session, 1);
     }
 
     /** Semua murid sudah punya status & sesi sudah dimulai: tutup lewat complete() (honor dihitung seperti di website). */
@@ -317,7 +394,7 @@ class TeacherBot
             return new BotReply(Text::onlineTooEarly(self::ONLINE_EARLY_MINUTES));
         }
 
-        $this->sessions->onlineCheckIn($session);
+        $this->sessions->checkInSession($session, 'whatsapp');
         $conversation->delete();
         DB::afterCommit(fn () => $this->promptAttendance($session->refresh()));
 
@@ -345,6 +422,30 @@ class TeacherBot
         }
 
         Cache::put($key, true, now()->addDay());
+
+        return true;
+    }
+
+    private function dueStage(ScheduleSession $session): int
+    {
+        return match (true) {
+            now()->gte($session->end_at->copy()->addMinutes(self::ADMIN_AFTER_END_MINUTES)) => self::STAGE_ADMIN,
+            now()->gte($session->end_at) => 3,
+            now()->gte($session->end_at->copy()->subMinutes(self::REMIND_BEFORE_END_MINUTES)) => 2,
+            now()->gte($session->start_at) => 1,
+            default => 0,
+        };
+    }
+
+    private function stageKey(ScheduleSession $session): string
+    {
+        return 'wa-absen-stage:'.$session->getKey();
+    }
+
+    /** Catat tahap terakhir yang sudah dikirim (tidak pernah mundur). Selalu true supaya bisa dirangkai dengan &&. */
+    private function markStage(ScheduleSession $session, int $stage): bool
+    {
+        Cache::put($this->stageKey($session), max($stage, (int) Cache::get($this->stageKey($session), 0)), now()->addDay());
 
         return true;
     }

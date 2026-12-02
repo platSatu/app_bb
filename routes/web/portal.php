@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Portal\ArrivalController;
 use App\Http\Controllers\Portal\JoinController;
 use App\Http\Controllers\Portal\PortalController;
 use App\Http\Controllers\Portal\TeachingController;
@@ -23,6 +24,16 @@ Route::post('daftar/{token}', [JoinController::class, 'store'])->middleware('thr
 
 // Kartu absen QR murid: link bertanda tangan (dari email/WhatsApp/portal), bisa dibuka tanpa login.
 Route::get('kartu-absen/{student}', [PortalController::class, 'card'])->middleware(['signed', 'throttle:60,1'])->name('portal.card');
+
+// Absen datang pengajar dari link WhatsApp (bertanda tangan, berlaku sampai absen ditutup), lihat ArrivalController.
+// GET hanya menampilkan; data berubah lewat tombol (POST), jadi pratinjau link WhatsApp tidak pernah mengabsen / menyetujui.
+Route::middleware(['signed', 'throttle:30,1'])->prefix('absen-datang/{session}')->name('portal.arrival')->controller(ArrivalController::class)->group(function () {
+    Route::get('/', 'show');
+    Route::post('/', 'store')->name('.store');
+    Route::post('izin', 'ask')->name('.ask');
+    Route::get('setujui', 'review')->name('.review');
+    Route::post('setujui', 'approve')->name('.approve');
+});
 
 // Halaman peran pengajar & murid/orang tua. Data selalu dibatasi ke murid/pengajar milik akun yang login.
 Route::middleware('auth')->prefix('portal')->name('portal.')->group(function () {

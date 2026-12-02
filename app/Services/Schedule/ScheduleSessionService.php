@@ -9,6 +9,7 @@ use App\Models\ScheduleTeacher;
 use App\Models\User;
 use App\Models\UserBranch;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +29,7 @@ class ScheduleSessionService
     /** @param array<string, string> $statuses student_id => status */
     public function complete(ScheduleSession $session, array $statuses, ?array $notes, ?User $actor): void
     {
-        DB::transaction(function () use ($session, $statuses, $notes, $actor) {
+        $absent = DB::transaction(function () use ($session, $statuses, $notes, $actor) {
             $locked = ScheduleSession::with(['grade', 'attendances'])->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
 
             if ($locked->status === ScheduleSession::STATUS_CANCELLED) {
@@ -40,6 +41,7 @@ class ScheduleSessionService
             }
 
             $allowed = [ScheduleAttendance::STATUS_PRESENT, ScheduleAttendance::STATUS_ABSENT, ScheduleAttendance::STATUS_EXCUSED];
+            $absent = [];
 
             foreach ($locked->attendances as $attendance) {
                 $status = $statuses[$attendance->student_id] ?? null;
@@ -52,6 +54,10 @@ class ScheduleSessionService
                     throw new RuntimeException('Salah satu murid sudah dibuatkan sesi pengganti, jadi statusnya harus tetap Izin.');
                 }
 
+                if ($status === ScheduleAttendance::STATUS_ABSENT && $attendance->status !== ScheduleAttendance::STATUS_ABSENT) {
+                    $absent[] = $attendance->getKey();
+                }
+
                 $billable = in_array($status, ScheduleAttendance::BILLABLE, true);
                 $attendance->forceFill([
                     'status' => $status,
@@ -62,7 +68,14 @@ class ScheduleSessionService
             }
 
             $locked->forceFill(['status' => ScheduleSession::STATUS_DONE, 'completed_at' => now(), 'completed_by' => $actor?->getKey()])->save();
+
+            return $absent;
         });
+
+        // Kabar "tidak hadir" ke orang tua (sakelar schedule_absent), hanya untuk les 24 jam terakhir supaya koreksi absen lama tidak mengirim kabar basi.
+        if ($absent !== [] && $session->start_at->gt(now()->subDay())) {
+            ScheduleAttendance::whereKey($absent)->get()->each(fn (ScheduleAttendance $attendance) => SendWaNotification::absent($attendance));
+        }
 
         // Ganti hari kelas grup yang sudah disetujui (lewat WhatsApp): sesi penggantinya dibuat sekarang lewat makeup().
         // Dibungkus rescue supaya absensi yang sudah tersimpan tidak pernah ikut gagal.
@@ -87,9 +100,9 @@ class ScheduleSessionService
      *
      * @return Collection<int, ScheduleSession>
      */
-    public function teacherCheckIn(string $branchId, array $teacherIds, ?int $distance = null): Collection
+    public function teacherCheckIn(string $branchId, array $teacherIds, ?int $distance = null, string $via = 'qr'): Collection
     {
-        return DB::transaction(function () use ($branchId, $teacherIds, $distance) {
+        return DB::transaction(function () use ($branchId, $teacherIds, $distance, $via) {
             $window = ScheduleSession::whereIn('teacher_id', $teacherIds)->where('branch_id', $branchId)
                 ->where('status', ScheduleSession::STATUS_SCHEDULED)
                 ->where('start_at', '<=', now()->addMinutes(self::CHECK_IN_EARLY_MINUTES))
@@ -106,23 +119,28 @@ class ScheduleSessionService
             }
 
             // $distance: jarak HP pengajar dari titik lokasi branch (kalau lokasinya diatur), dicatat untuk riwayat.
-            $open->each(fn (ScheduleSession $session) => $session->forceFill(['teacher_checked_in_at' => now(), 'teacher_checkin_via' => 'qr', 'teacher_checkin_distance' => $distance])->save());
+            // $via: qr (scan QR tempat) | link (link absen datang dari WhatsApp) | admin (disetujui admin tanpa lokasi).
+            $open->each(fn (ScheduleSession $session) => $session->forceFill(['teacher_checked_in_at' => now(), 'teacher_checkin_via' => $via, 'teacher_checkin_distance' => $distance])->save());
 
             return $open->values();
         });
     }
 
-    /** Kelas online: absen datang pengajar lewat WhatsApp (balas "1" menjelang sesi), pengganti scan QR tempat. */
-    public function onlineCheckIn(ScheduleSession $session): void
+    /**
+     * Absen datang satu sesi tanpa QR tempat: kelas online (balas "1" lewat WhatsApp, $via whatsapp, sampai sesi berakhir)
+     * atau disetujui admin ($via admin, mis. HP pengajar tidak bisa mengirim lokasi) sampai batas $until.
+     */
+    public function checkInSession(ScheduleSession $session, string $via, ?CarbonInterface $until = null): void
     {
-        DB::transaction(function () use ($session) {
+        DB::transaction(function () use ($session, $via, $until) {
             $locked = ScheduleSession::with('room:id,is_online')->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
 
-            if ($locked->status !== ScheduleSession::STATUS_SCHEDULED || ! $locked->room?->is_online || $locked->teacher_checked_in_at || $locked->end_at->isPast()) {
+            if ($locked->status !== ScheduleSession::STATUS_SCHEDULED || $locked->teacher_checked_in_at || ($until ?? $locked->end_at)->isPast()
+                || $locked->start_at->copy()->subMinutes(self::CHECK_IN_EARLY_MINUTES)->isFuture() || ($via === 'whatsapp' && ! $locked->room?->is_online)) {
                 throw new RuntimeException('Sesi ini tidak bisa diabsen sekarang.');
             }
 
-            $locked->forceFill(['teacher_checked_in_at' => now(), 'teacher_checkin_via' => 'whatsapp'])->save();
+            $locked->forceFill(['teacher_checked_in_at' => now(), 'teacher_checkin_via' => $via])->save();
         });
     }
 

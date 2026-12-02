@@ -27,6 +27,8 @@ class ScheduleNotice
             "Halo {sapaan}, les {murid} sebentar lagi dimulai ya ⏰\n\n📚 {kelas}\n🕐 Pukul {jam} · Ruang {ruang}\n👤 Pengajar: {pengajar}\n\nJangan lupa bawa kartu absennya. Sampai ketemu!\n\n{branch}"],
         'schedule_checkin' => ['student', 'Kabar murid sudah hadir', 'Dikirim saat kartu absen murid discan pengajar.',
             "Halo {sapaan}, {murid} sudah hadir di les hari ini ✅\n\n📚 {kelas}\n🕐 Tercatat pukul {jam_hadir}\n👤 Pengajar: {pengajar}\n\nTerima kasih sudah mempercayakan belajarnya kepada kami.\n\n{branch}"],
+        'schedule_absent' => ['student', 'Kabar murid tidak hadir', 'Dikirim saat pengajar / admin mencatat murid tidak hadir tanpa keterangan.',
+            "Halo {sapaan}, {murid} tercatat tidak hadir di les hari ini 🙏\n\n📚 {kelas}\n🗓️ {hari_tanggal}, pukul {jam}\n👤 Pengajar: {pengajar}\n\nKalau ada kendala atau ingin mengatur jadwal pengganti, balas pesan ini ya.\n\n{branch}"],
         'teacher_recap' => ['teacher', 'Rekap mengajar besok', 'Dikirim sehari sebelumnya, berisi semua jadwal mengajar besok beserta muridnya.',
             "Halo {pengajar}, ini jadwal mengajar Anda besok, {hari_tanggal} 📋\n\n{daftar_sesi}\n\nTotal {jumlah} pertemuan. Semangat mengajar!\n\n{branch}"],
         'teacher_change' => ['teacher', 'Info perubahan jadwal', 'Dikirim langsung saat jadwal dipindah, dibatalkan, ganti pengajar, ada sesi pengganti, atau murid masuk/keluar. Hanya untuk pertemuan 7 hari ke depan.',
@@ -40,6 +42,7 @@ class ScheduleNotice
         'schedule' => ['sapaan', 'murid', 'kelas', 'hari_tanggal', 'jam', 'pengajar', 'ruang', 'kartu_absen', 'branch'],
         'schedule_soon' => ['sapaan', 'murid', 'kelas', 'hari_tanggal', 'jam', 'pengajar', 'ruang', 'kartu_absen', 'branch'],
         'schedule_checkin' => ['sapaan', 'murid', 'kelas', 'jam_hadir', 'pengajar', 'branch'],
+        'schedule_absent' => ['sapaan', 'murid', 'kelas', 'hari_tanggal', 'jam', 'pengajar', 'branch'],
         'teacher_recap' => ['pengajar', 'hari_tanggal', 'daftar_sesi', 'jumlah', 'branch'],
         'teacher_change' => ['pengajar', 'perubahan', 'detail_sesi', 'branch'],
         'admin_checkin' => ['murid', 'jam_hadir', 'kelas', 'pengajar', 'ruang', 'branch'],
@@ -53,6 +56,12 @@ class ScheduleNotice
 
     /** Jam & jarak waktu bawaan; owner bisa mengubahnya. */
     public const TIMES = ['schedule_at' => '16:00', 'schedule_soon_minutes' => 60, 'teacher_recap_at' => '18:00'];
+
+    /**
+     * Daftar murid yang belum konfirmasi les besok dikirim ke admin (chatbot nyala & pengingat H-1 nyala) mulai jam ini,
+     * atau mulai jam pengingat H-1 kalau owner memilih jam yang lebih malam.
+     */
+    public const UNCONFIRMED_AT = '20:00';
 
     public const SOON_OPTIONS = [15 => '15 menit', 30 => '30 menit', 60 => '1 jam', 90 => '1,5 jam', 120 => '2 jam', 180 => '3 jam'];
 

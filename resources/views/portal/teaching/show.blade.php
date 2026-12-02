@@ -44,6 +44,9 @@
                 <div class="card-body">
                     @if ($session->status === 'scheduled' && $session->start_at->isFuture())
                         <div class="alert alert-info py-2">Absen bisa diisi mulai {{ $session->start_at->translatedFormat('d M, H:i') }}.</div>
+                    @elseif ($session->awaitingArrival())
+                        <div class="alert alert-warning py-2">Absen datang dulu ya, supaya kehadiran Anda di tempat les tercatat: scan QR tempat dari menu
+                            <a href="{{ route('portal.scan') }}" class="alert-link">Scan Absen</a>, atau buka link absen datang yang dikirim ke WhatsApp Anda.</div>
                     @elseif (! $canFill && $session->status === 'scheduled')
                         <div class="alert alert-secondary py-2">Absen sesi ini sedang tidak bisa diisi dari portal. Hubungi admin branch.</div>
                     @endif

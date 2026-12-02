@@ -60,6 +60,17 @@ class ScheduleSession extends Model
         return $this->hasMany(ScheduleAttendance::class, 'session_id');
     }
 
+    /**
+     * Satu aturan absen untuk semua jalur (portal, WhatsApp): kelas tatap muka di branch yang punya titik lokasi
+     * baru boleh diabsen setelah kehadiran pengajar terverifikasi (QR tempat / link lokasi / disetujui admin).
+     * Relasi room (is_online) & branch (latitude, longitude) harus sudah dimuat.
+     */
+    public function awaitingArrival(): bool
+    {
+        return $this->status === self::STATUS_SCHEDULED && $this->teacher_checked_in_at === null
+            && ! $this->room?->is_online && (bool) $this->branch?->hasPlaceLocation();
+    }
+
     public function isMakeup(): bool
     {
         return $this->routine_id === null;

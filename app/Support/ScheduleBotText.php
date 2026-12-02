@@ -191,7 +191,7 @@ final class ScheduleBotText
 
     public static function recapFooter(): string
     {
-        return "\n\nBalas *1* kalau siap mengajar 👍\nBalas *2* kalau ada jadwal yang berhalangan.";
+        return "\n\n✅ sudah konfirmasi · ❓ belum menjawab · ❌ izin\n\nBalas *1* kalau siap mengajar 👍\nBalas *2* kalau ada jadwal yang berhalangan.";
     }
 
     public static function recapThanks(string $teacher): string
@@ -214,6 +214,13 @@ final class ScheduleBotText
     }
 
     /** @param \Illuminate\Support\Collection<int, ScheduleSession> $sessions */
+    /** @param list<string> $lines murid yang belum menjawab pengingat les */
+    public static function adminUnconfirmed(\Carbon\CarbonInterface $date, array $lines): string
+    {
+        return '❓ *Belum konfirmasi les '.$date->translatedFormat('l, d M')."*\n\n".implode("\n", $lines)."\n\n"
+            .'Mereka tetap ada di daftar absen pengajar, kehadirannya dicatat saat les.';
+    }
+
     public static function adminTeacherUnavailable(string $teacher, \Illuminate\Support\Collection $sessions): string
     {
         return "⚠️ *Pengajar berhalangan*\n\n👤 {$teacher} mengabarkan tidak bisa mengajar:\n"
@@ -261,6 +268,43 @@ final class ScheduleBotText
     public static function attendAllDone(): string
     {
         return 'Semua murid di sesi ini sudah tercatat, tidak perlu diabsen lagi 👍';
+    }
+
+    /** Absen datang kelas tatap muka lewat link (cek lokasi HP), pengganti / pelengkap scan QR tempat. */
+    public static function arrivalPrompt(string $teacher, ScheduleSession $session, string $url, bool $reminder, bool $ended = false): string
+    {
+        $intro = ($reminder ? self::attendReminder() : '')."Halo Kak {$teacher} 👋 Sesi ".$session->grade?->label().' pukul '.$session->start_at->format('H.i');
+
+        return $ended
+            ? $intro." sudah selesai, tapi absen datang Kakak belum tercatat.\n\nKalau Kakak sudah mengajar, buka link ini untuk minta persetujuan admin:\n{$url}"
+            : $intro." sudah dimulai, tapi absen datang Kakak belum tercatat.\n\nBuka link ini di tempat les, lalu tekan *Kirim lokasi saya*:\n{$url}\n\n"
+                .'Setelah itu daftar murid langsung kami kirim untuk diabsen.';
+    }
+
+    public static function attendReminder(): string
+    {
+        return "⏰ *Pengingat absen*\n\n";
+    }
+
+    /** Admin: absen sesi belum diisi setelah pengingat terakhir. */
+    public static function adminAttendanceMissing(ScheduleSession $session, bool $arrived, string $url): string
+    {
+        return "⚠️ *Absen belum diisi*\n\n📚 ".$session->grade?->label()."\n🕐 ".self::when($session)."\n👤 ".($session->teacher?->name ?? '-')
+            .($arrived ? ' (sudah absen datang)' : ' (belum absen datang)')."\n\n"
+            ."Pengajar sudah kami ingatkan 3 kali. Silakan cek atau isi absennya di sini:\n{$url}";
+    }
+
+    /** Admin: pengajar minta absen datang tanpa cek lokasi (HP / GPS bermasalah). */
+    public static function adminArrivalRequest(ScheduleSession $session, string $url): string
+    {
+        return "🙋 *Minta persetujuan absen datang*\n\n👤 ".($session->teacher?->name ?? '-')." tidak bisa mengirim lokasi untuk sesi:\n📚 "
+            .$session->grade?->label()."\n🕐 ".self::when($session)."\n\n"
+            ."Kalau Anda yakin pengajar sedang mengajar, setujui lewat link ini:\n{$url}\n\nAbaikan kalau tidak disetujui.";
+    }
+
+    public static function arrivalApproved(string $teacher): string
+    {
+        return "Kak {$teacher}, absen datang Kakak sudah disetujui admin ✅ Daftar murid kami kirim sebentar lagi.";
     }
 
     public static function onlineStartPrompt(string $teacher, ScheduleSession $session): string

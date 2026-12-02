@@ -12,7 +12,8 @@ use Illuminate\Console\Command;
  * Pengingat WhatsApp aplikasi Jadwal, dijalankan tiap 5 menit (paket WhatsApp & Jadwal aktif, sakelar di Schedules › Notifikasi):
  *  - murid / orang tua H-1, mulai jam yang dipilih branch (bawaan 16:00);
  *  - murid / orang tua sesaat sebelum les (bawaan 1 jam sebelumnya);
- *  - rekap mengajar besok untuk pengajar, mulai jam yang dipilih branch (bawaan 18:00).
+ *  - rekap mengajar besok untuk pengajar, mulai jam yang dipilih branch (bawaan 18:00);
+ *  - chatbot nyala: daftar murid yang belum konfirmasi les besok ke admin (mulai 20:00, ScheduleNotice::UNCONFIRMED_AT).
  * Pengirimannya di ScheduleReminderService (dipakai juga menu admin WhatsApp); tiap penerima hanya dikirimi
  * sekali per sesi / per hari (penanda di cache), jadi aman dijalankan berulang.
  */
@@ -43,6 +44,10 @@ class SendScheduleReminders extends Command
 
                 if ($on('teacher_recap') && $now >= ScheduleNotice::setting($branch, 'teacher_recap_at')) {
                     $sent += $reminders->teachers($branch, $tomorrow);
+                }
+
+                if ($on('schedule') && $on(ScheduleNotice::BOT) && $now >= max(ScheduleNotice::UNCONFIRMED_AT, (string) ScheduleNotice::setting($branch, 'schedule_at'))) {
+                    $sent += $reminders->unconfirmed($branch, $tomorrow);
                 }
             });
 

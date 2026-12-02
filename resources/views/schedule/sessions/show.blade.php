@@ -37,11 +37,13 @@
                                 <div class="text-success"><i class="ri-user-follow-line"></i> Hadir {{ $session->teacher_checked_in_at->format('H:i') }}{{ $session->teacher_checked_in_at->gt($session->start_at) ? ', terlambat '.(int) $session->start_at->diffInMinutes($session->teacher_checked_in_at).' menit' : '' }}</div>
                                 @if ($session->teacher_checkin_via === 'whatsapp')
                                     <div class="text-muted"><i class="ri-whatsapp-line"></i> Kelas online, absen lewat WhatsApp</div>
+                                @elseif ($session->teacher_checkin_via === 'admin')
+                                    <div class="text-warning"><i class="ri-shield-check-line"></i> Tanpa cek lokasi, disetujui admin</div>
                                 @elseif ($session->teacher_checkin_distance !== null)
-                                    <div class="text-muted"><i class="ri-map-pin-line"></i> Scan QR ± {{ $session->teacher_checkin_distance }} m dari lokasi</div>
+                                    <div class="text-muted"><i class="ri-map-pin-line"></i> {{ $session->teacher_checkin_via === 'link' ? 'Link WhatsApp' : 'Scan QR' }} ± {{ $session->teacher_checkin_distance }} m dari lokasi</div>
                                 @endif
                             @elseif ($session->status !== \App\Models\ScheduleSession::STATUS_CANCELLED && $started)
-                                <div class="text-muted">Belum absen scan</div>
+                                <div class="text-muted">Belum absen datang</div>
                             @endif
                             @if ($session->teacher_unavailable_at && $session->status === \App\Models\ScheduleSession::STATUS_SCHEDULED)
                                 <div class="text-danger"><i class="ri-error-warning-line"></i> Mengabarkan berhalangan via WhatsApp {{ $session->teacher_unavailable_at->translatedFormat('d M H:i') }}. Pindahkan jadwal atau ganti pengajar.</div>

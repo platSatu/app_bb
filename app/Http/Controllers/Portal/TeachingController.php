@@ -140,7 +140,7 @@ class TeachingController extends Controller
                     return $this->rejectScan($request, 'QR tempat ini tidak berlaku untuk Anda. Pastikan memakai QR terbaru di tempat Anda mengajar.', 'QR tempat tidak sah / branch lain', $branchId);
                 }
 
-                [$problem, $distance] = $this->placeCheck($request, UserBranch::findOrFail($branchId));
+                [$problem, $distance] = UserBranch::findOrFail($branchId)->placeProblem($request->input('lat'), $request->input('lng'), $request->input('accuracy'));
 
                 if ($problem) {
                     return $this->rejectScan($request, $problem, 'lokasi di luar tempat les'.($distance !== null ? " ({$distance} m)" : ''), $branchId);
@@ -176,39 +176,6 @@ class TeachingController extends Controller
         ]);
     }
 
-    /**
-     * Cek GPS absen datang: kalau owner sudah mengatur titik lokasi branch, HP pengajar harus berada dalam
-     * UserBranch::PLACE_RADIUS_METERS dari titik itu (dikurangi sedikit toleransi akurasi). Tanpa titik lokasi = tidak dicek.
-     *
-     * @return array{0: ?string, 1: ?int} [pesan penolakan atau null, jarak meter]
-     */
-    private function placeCheck(Request $request, UserBranch $branch): array
-    {
-        if (! $branch->hasPlaceLocation()) {
-            return [null, null];
-        }
-
-        $lat = $request->input('lat');
-        $lng = $request->input('lng');
-        $accuracy = (float) $request->input('accuracy', 9999);
-
-        if (! is_numeric($lat) || ! is_numeric($lng) || abs((float) $lat) > 90 || abs((float) $lng) > 180) {
-            return ['Izinkan akses lokasi (GPS) di browser dulu ya. Absen di tempat les perlu memastikan Anda berada di lokasi.', null];
-        }
-
-        if ($accuracy > UserBranch::PLACE_MAX_ACCURACY_METERS) {
-            return ['Lokasi HP Anda belum akurat (sekitar '.(int) round($accuracy).' m). Nyalakan GPS / mode akurasi tinggi, tunggu sebentar, lalu scan lagi.', null];
-        }
-
-        $distance = $branch->distanceTo((float) $lat, (float) $lng);
-
-        if ($distance - min($accuracy, 50) > UserBranch::PLACE_RADIUS_METERS) {
-            return ['Anda terdeteksi sekitar '.$distance.' m dari tempat les. Absen hanya bisa dilakukan di lokasi ya.', $distance];
-        }
-
-        return [null, $distance];
-    }
-
     private function rejectScan(Request $request, string $message, string $reason, ?string $target = null): JsonResponse
     {
         Log::warning('[SCAN ABSEN] Ditolak: '.$reason, ['user' => $request->user()->getKey(), 'target' => $target, 'ip' => $request->ip()]);
@@ -221,11 +188,16 @@ class TeachingController extends Controller
         return $this->teachers($request->user())->where('status', ScheduleTeacher::STATUS_ACTIVE);
     }
 
-    /** Pengajar hanya mengisi sesi miliknya yang masih terjadwal & sudah dimulai. Koreksi setelah selesai lewat admin. */
+    /**
+     * Pengajar hanya mengisi sesi miliknya yang masih terjadwal & sudah dimulai, dan (kelas tatap muka di branch yang
+     * punya titik lokasi) setelah absen datang terverifikasi -- aturan yang sama dengan absen lewat WhatsApp.
+     * Koreksi setelah selesai lewat admin.
+     */
     private function canFill(Request $request, ScheduleSession $session): bool
     {
         return $session->status === ScheduleSession::STATUS_SCHEDULED
             && $session->start_at->isPast()
+            && ! $session->awaitingArrival()
             && ScheduleTeacher::whereKey($session->teacher_id)->where('user_id', $request->user()->getKey())->active()->exists();
     }
 
