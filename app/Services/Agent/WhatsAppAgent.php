@@ -46,6 +46,17 @@ class WhatsAppAgent
         return preg_match(self::SENSITIVE, $text) === 1;
     }
 
+    /** Pesan yang jelas dikirim bot/auto reply milik lawan bicara, bukan diketik orangnya. */
+    public static function looksAutomated(string $text): bool
+    {
+        $text = mb_strtolower($text);
+
+        return preg_match('/pesan\s*otomatis|balasan\s*otomatis|auto[\s-]*reply|automatic\s*reply|this\s+is\s+an\s+automated|'
+            .'(terima\s*kasih|terimakasih|makasih)\s+(telah|sudah|atas)\s+(menghubungi|ketertarikan|pesan)|'
+            .'(ketik|balas|pilih)\s+(angka|nomor|menu|salah\s*satu|info)|di\s*luar\s+jam\s+(kerja|operasional|layanan)/u', $text) === 1
+            || preg_match_all('/(^|\n)\s*\d{1,2}[.)]\s+\S/u', $text) >= 3; // daftar menu bernomor 1. 2. 3.
+    }
+
     /** Lama agent diam di satu chat setelah admin membalas sendiri. */
     public static function humanHoldHours(): int
     {
@@ -105,6 +116,12 @@ class WhatsAppAgent
             $newer = WaMessage::where('chat_id', $chat->getKey())->where('sent_at', '>', $message->sent_at)->exists();
 
             if ($newer) {
+                return;
+            }
+
+            // Balasan otomatis/menu dari bot milik lawan bicara (mis. "pesan otomatis", "pilih 1/2/3"): jangan dijawab
+            // dan jangan diserahkan ke admin. Agent menunggu orangnya membalas sendiri (hemat & tidak canggung).
+            if (self::looksAutomated((string) $message->body)) {
                 return;
             }
 

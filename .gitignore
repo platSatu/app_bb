@@ -3,6 +3,10 @@
 .env
 .env.backup
 .env.production
+# Cadangan .env (berisi rahasia) jangan pernah ikut ke Git, apa pun akhirannya.
+.env.bak*
+.env.backup*
+.env.*.bak
 .phpactor.json
 .phpunit.result.cache
 /.fleet
