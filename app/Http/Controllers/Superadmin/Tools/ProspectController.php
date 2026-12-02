@@ -23,7 +23,7 @@ class ProspectController extends Controller
     /** Kolom Excel, mengikuti Google Maps + follow-up. */
     private const COLUMNS = [
         'name' => 'Nama', 'category' => 'Kategori', 'segment' => 'Segmen', 'score' => 'Skor', 'score_reason' => 'Alasan Skor', 'address' => 'Alamat', 'city' => 'Kecamatan / Kota', 'province' => 'Provinsi',
-        'postal_code' => 'Kode Pos', 'phone' => 'Telepon', 'whatsapp' => 'WhatsApp', 'email' => 'Email', 'website' => 'Website',
+        'postal_code' => 'Kode Pos', 'phone' => 'Telepon', 'whatsapp' => 'WhatsApp', 'email' => 'Email', 'website' => 'Website', 'instagram' => 'Instagram', 'instagram_followers' => 'Pengikut IG',
         'rating' => 'Rating', 'rating_count' => 'Jumlah Ulasan', 'opening_hours' => 'Jam Buka', 'maps_url' => 'Link Peta',
         'lat' => 'Latitude', 'lon' => 'Longitude', 'is_closed' => 'Buka / Tutup', 'status' => 'Status', 'notes' => 'Catatan',
         'contacted_at' => 'Dihubungi', 'created_at' => 'Disimpan',
@@ -38,6 +38,7 @@ class ProspectController extends Controller
             'cities' => Prospect::query()->whereNotNull('city')->distinct()->orderBy('city')->pluck('city'),
             // [segmen => jumlah prospek]: untuk filter & hapus per segmen.
             'segments' => Prospect::query()->whereNotNull('segment')->selectRaw('segment, COUNT(*) AS total')->groupBy('segment')->orderBy('segment')->pluck('total', 'segment'),
+            'follow' => Prospect::followToday(),
         ]);
     }
 
@@ -120,6 +121,7 @@ class ProspectController extends Controller
             'send_per_hour' => ['required', 'integer', 'between:1,200'],
             'send_per_day' => ['required', 'integer', 'between:1,2000'],
             'auto_approve_import' => ['boolean'],
+            'auto_approve_agent' => ['boolean'],
         ], ['send_end.gt' => 'Jam selesai harus setelah jam mulai.', 'send_days.required_if_accepted' => 'Centang minimal satu hari kirim.']);
         $setting = ProspectAgentSetting::current();
 
@@ -133,6 +135,7 @@ class ProspectController extends Controller
             'send_enabled' => $request->boolean('send_enabled'),
             'send_days' => array_values(array_unique(array_map('intval', $data['send_days'] ?? $setting->sendDays()))),
             'auto_approve_import' => $request->boolean('auto_approve_import'),
+            'auto_approve_agent' => $request->boolean('auto_approve_agent'),
             'updated_by' => $request->user()->getKey(),
         ] + array_intersect_key($data, array_flip(['send_start', 'send_end', 'send_per_hour', 'send_per_day'])));
 
@@ -273,8 +276,12 @@ class ProspectController extends Controller
             'opening_hours' => ['nullable', 'string', 'max:300'],
             'email' => ['nullable', 'email', 'max:150'],
             'website' => ['nullable', 'url:http,https', 'max:300'],
+            'instagram' => ['nullable', 'string', 'max:60', 'regex:#^@?(?:(?:https?://)?(?:www\.)?instagram\.com/)?[A-Za-z0-9._]{1,30}/?$#'],
             'phone' => ['nullable', 'string', 'max:30'],
-        ]);
+        ], ['instagram.regex' => 'Isi akun Instagram seperti @namaakun atau link instagram.com/namaakun.']);
+
+        // "@akun" / link profil -> "akun".
+        $data['instagram'] = $data['instagram'] ? strtolower(trim(preg_replace('#^@|^(https?://)?(www\.)?instagram\.com/|/$#i', '', $data['instagram']), '/')) : null;
 
         // Nomor HP 08xx / +628xx -> WhatsApp 628xx.
         $digits = preg_replace('/^0/', '62', preg_replace('/\D+/', '', (string) ($data['phone'] ?? '')));
@@ -285,6 +292,14 @@ class ProspectController extends Controller
         $prospect->update($data);
 
         return back()->with('success', "Prospek {$prospect->name} diperbarui.");
+    }
+
+    /** Daftar follow harian: tandai sudah di-follow manual di Instagram (keluar dari daftar). */
+    public function followed(Prospect $prospect): RedirectResponse
+    {
+        $prospect->forceFill(['instagram_followed_at' => now()])->save();
+
+        return back()->with('success', "@{$prospect->instagram} ditandai sudah di-follow.");
     }
 
     /**

@@ -277,6 +277,7 @@ Route::middleware(['auth', 'superadmin'])
             Route::get('outreach', 'outreach')->middleware('permission:superadmin.tools.prospects,view')->name('outreach');
             Route::post('outreach/bulk', 'bulkOutreach')->middleware(['permission:superadmin.tools.prospects,manage', 'throttle:30,1'])->name('outreach.bulk');
             Route::put('outreach/{prospect}', 'updateOutreach')->middleware(['permission:superadmin.tools.prospects,manage', 'throttle:60,1'])->name('outreach.update');
+            Route::post('{prospect}/followed', 'followed')->middleware(['permission:superadmin.tools.prospects,manage', 'throttle:60,1'])->name('followed');
             Route::put('{prospect}', 'update')->middleware('permission:superadmin.tools.prospects,manage')->name('update');
             Route::delete('{prospect}', 'destroy')->middleware('permission:superadmin.tools.prospects,manage')->name('destroy');
         });

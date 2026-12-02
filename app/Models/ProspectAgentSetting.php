@@ -41,7 +41,7 @@ class ProspectAgentSetting extends Model
 
     protected $fillable = [
         'is_active', 'segments', 'cities', 'templates', 'min_score', 'daily_quota', 'run_at', 'report_email', 'updated_by',
-        'send_enabled', 'send_days', 'send_start', 'send_end', 'send_per_hour', 'send_per_day', 'auto_approve_import',
+        'send_enabled', 'send_days', 'send_start', 'send_end', 'send_per_hour', 'send_per_day', 'auto_approve_import', 'auto_approve_agent',
     ];
 
     protected function casts(): array
@@ -59,6 +59,7 @@ class ProspectAgentSetting extends Model
             'send_per_hour' => 'integer',
             'send_per_day' => 'integer',
             'auto_approve_import' => 'boolean',
+            'auto_approve_agent' => 'boolean',
             'runs' => 'array',
             'daily_quota' => 'integer',
             'cursor' => 'integer',

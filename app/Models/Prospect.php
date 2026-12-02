@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
@@ -48,14 +49,15 @@ class Prospect extends Model
 
     protected $fillable = [
         'source', 'external_id', 'name', 'category', 'segment', 'score', 'score_reason', 'address', 'city', 'province', 'postal_code', 'phone', 'whatsapp',
-        'email', 'website', 'rating', 'rating_count', 'opening_hours', 'maps_url', 'lat', 'lon', 'is_closed',
+        'email', 'website', 'instagram', 'instagram_followers', 'rating', 'rating_count', 'opening_hours', 'maps_url', 'lat', 'lon', 'is_closed',
         'status', 'notes', 'contacted_at', 'created_by',
     ];
 
     protected function casts(): array
     {
         return ['rating' => 'float', 'rating_count' => 'integer', 'lat' => 'float', 'lon' => 'float', 'is_closed' => 'boolean', 'contacted_at' => 'datetime',
-            'wa_excluded' => 'boolean', 'wa_queued_at' => 'datetime', 'wa_greeted_at' => 'datetime', 'wa_followed_at' => 'datetime', 'wa_replied_at' => 'datetime'];
+            'wa_excluded' => 'boolean', 'wa_queued_at' => 'datetime', 'wa_greeted_at' => 'datetime', 'wa_followed_at' => 'datetime', 'wa_replied_at' => 'datetime',
+            'instagram_followers' => 'integer', 'instagram_followed_at' => 'datetime'];
     }
 
     /**
@@ -83,12 +85,23 @@ class Prospect extends Model
                 'created_by' => $userId,
             ] + array_map(fn ($value) => $value === '' ? null : $value, array_intersect_key($row, array_flip([
                 'name', 'category', 'segment', 'score', 'score_reason', 'address', 'city', 'province', 'postal_code',
-                'phone', 'whatsapp', 'email', 'website', 'maps_url', 'lat', 'lon',
+                'phone', 'whatsapp', 'email', 'website', 'instagram', 'instagram_followers', 'maps_url', 'lat', 'lon',
             ]))));
             $saved++;
         }
 
         return $saved;
+    }
+
+    /**
+     * Daftar follow Instagram hari ini (dikerjakan manual, API Meta tidak mengizinkan follow otomatis): prospek yang
+     * punya akun IG, belum di-follow, masih Baru/Dihubungi, skor & pengikut tertinggi dulu.
+     */
+    public static function followToday(int $limit = 5): Collection
+    {
+        return static::whereNotNull('instagram')->whereNull('instagram_followed_at')->where('is_closed', false)
+            ->whereIn('status', ['new', 'contacted'])
+            ->orderByDesc('score')->orderByDesc('instagram_followers')->limit($limit)->get();
     }
 
     /**

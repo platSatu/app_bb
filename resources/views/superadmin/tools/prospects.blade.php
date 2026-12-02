@@ -165,7 +165,12 @@
                                             <input class="form-check-input" type="checkbox" name="auto_approve_import" value="1" id="auto-import" @checked(old('auto_approve_import', $setting->auto_approve_import))>
                                             <label class="form-check-label" for="auto-import">Kontak import langsung dikirim memakai template "{{ \App\Models\ProspectAgentSetting::IMPORT_SEGMENT }}" (tanpa persetujuan satu per satu)</label>
                                         </div>
-                                        <div class="form-text">Kalau tidak dicentang, kontak import masuk tab Persetujuan dulu (30 draf per hari). Prospek dari pencarian selalu lewat Persetujuan.</div>
+                                        <div class="form-text">Kalau tidak dicentang, kontak import masuk tab Persetujuan dulu (30 draf per hari).</div>
+                                        <div class="form-check mt-2">
+                                            <input class="form-check-input" type="checkbox" name="auto_approve_agent" value="1" id="auto-agent" @checked(old('auto_approve_agent', $setting->auto_approve_agent))>
+                                            <label class="form-check-label" for="auto-agent">Email pembuka untuk prospek hasil pencarian langsung dikirim (tanpa persetujuan satu per satu)</label>
+                                        </div>
+                                        <div class="form-text">Draf tetap ditulis dari template segmennya dan tercatat di tab Persetujuan dengan status "disetujui". Jam, hari & batas kirim di atas tetap berlaku.</div>
                                     </div>
                                 </div>
                             </div>
@@ -304,6 +309,26 @@
                     </li>
                 @endforeach
             </ul>
+
+            {{-- Follow manual di Instagram (API Meta tidak mengizinkan follow otomatis). Maks 5 per hari supaya akun aman. --}}
+            @if ($follow->isNotEmpty())
+                <div class="border rounded p-3 mb-3 bg-light">
+                    <div class="fw-semibold mb-1"><i class="ri-instagram-line"></i> Follow hari ini</div>
+                    <div class="small text-muted mb-2">Buka akunnya, follow, lalu like 1–2 postingan terbaru. Klik "Sudah" supaya keluar dari daftar. Cukup 5 akun per hari.</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach ($follow as $item)
+                            <div class="d-flex align-items-center gap-2 border rounded bg-white px-2 py-1">
+                                <a href="https://www.instagram.com/{{ $item->instagram }}/" target="_blank" rel="noopener nofollow" class="small fw-semibold">{{ '@'.$item->instagram }}</a>
+                                <span class="small text-muted">{{ $item->name }}{{ $item->instagram_followers ? ' · '.number_format($item->instagram_followers, 0, ',', '.').' pengikut' : '' }}</span>
+                                <form method="POST" action="{{ route('superadmin.tools.prospects.followed', $item) }}" class="d-inline">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-outline-success py-0">Sudah</button>
+                                </form>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
 
             <form method="GET" class="row g-2 align-items-end mb-3">
                 @if (request('status')) <input type="hidden" name="status" value="{{ request('status') }}"> @endif
@@ -462,6 +487,9 @@
                                     @if ($prospect->website)
                                         <a href="{{ $prospect->website }}" target="_blank" rel="noopener nofollow" class="btn btn-sm btn-outline-secondary" title="Website"><i class="ri-global-line"></i></a>
                                     @endif
+                                    @if ($prospect->instagram)
+                                        <a href="https://www.instagram.com/{{ $prospect->instagram }}/" target="_blank" rel="noopener nofollow" class="btn btn-sm btn-outline-danger" title="Instagram {{ '@'.$prospect->instagram }}{{ $prospect->instagram_followed_at ? ' (sudah di-follow)' : '' }}"><i class="ri-instagram-line"></i></a>
+                                    @endif
                                     @if ($prospect->maps_url)
                                         <a href="{{ $prospect->maps_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" title="Buka di Google Maps (lihat rating, ulasan, jam buka)"><i class="ri-map-pin-line"></i></a>
                                     @endif
@@ -509,6 +537,10 @@
                                         <div class="col-12 col-md-3">
                                             <label class="form-label small text-muted mb-1">Website</label>
                                             <input type="url" name="website" class="form-control form-control-sm" maxlength="300" value="{{ $prospect->website }}" placeholder="https://">
+                                        </div>
+                                        <div class="col-12 col-md-3">
+                                            <label class="form-label small text-muted mb-1">Instagram</label>
+                                            <input type="text" name="instagram" class="form-control form-control-sm" maxlength="60" value="{{ $prospect->instagram ? '@'.$prospect->instagram : '' }}" placeholder="@namaakun">
                                         </div>
                                         <div class="col-12 col-md-4">
                                             <label class="form-label small text-muted mb-1">Catatan</label>
