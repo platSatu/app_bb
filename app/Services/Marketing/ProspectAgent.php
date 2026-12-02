@@ -22,12 +22,16 @@ use Throwable;
  *
  * Satu putaran: giliran segmen × kata kunci × kota berikutnya -> Open Places (GooglePlacesClient, kuota hariannya
  * tetap berlaku) -> buang yang tutup/sudah ada -> nilai (AI kalau provider AI aktif, selain itu aturan) -> lengkapi
- * email/WA/Instagram dari website (+ data publik IG lewat Business Discovery) -> simpan ke Prospek sampai kuota harian. Maksimal MAX_TASKS giliran per hari.
+ * email/WA/Instagram/pemilik dari website (+ data publik IG lewat Business Discovery) -> simpan ke Prospek sampai kuota
+ * harian. Maksimal MAX_TASKS giliran per hari. Lalu prospek lama yang belum dicari pemiliknya (OWNER_BACKFILL per putaran).
  * Lalu draf email pembuka (tab Persetujuan). Draf yang disetujui superadmin dikirim lewat Email Blast di jam kerja.
  */
 class ProspectAgent
 {
     private const MAX_TASKS = 6;
+
+    /** Prospek lama (punya website/IG) yang dicari pemiliknya per putaran. */
+    private const OWNER_BACKFILL = 20;
 
     private const MAX_DRAFTS = 30;
 
@@ -77,6 +81,7 @@ class ProspectAgent
                 $total += $saved;
             }
 
+            $this->findOwners();
             $this->report($setting, $this->draft($setting));
 
             return $total;
@@ -213,14 +218,14 @@ class ProspectAgent
     /** Template diisi data prospek; kalau AI aktif, AI menyesuaikan dari template (gagal = pakai template). */
     private function compose(array $template, Prospect $prospect, bool $ai): array
     {
-        $fill = fn (string $text) => strtr($text, ['{nama}' => $prospect->name, '{kota}' => $prospect->city ?: 'kota Anda',
+        $fill = fn (string $text) => strtr($text, ['{nama}' => $prospect->name, '{pemilik}' => $prospect->owner_name ?: 'Bapak/Ibu pemilik '.$prospect->name, '{kota}' => $prospect->city ?: 'kota Anda',
             '{segmen}' => mb_strtolower($prospect->source === 'import' ? 'usaha' : ($prospect->segment ?: ($prospect->category ?: 'kursus')))]);
         $draft = ['subject' => $fill($template['subject']), 'body' => $fill($template['body'])];
 
         if ($ai) {
             try {
                 $answer = AiClient::make()->complete(self::AI_DRAFT, json_encode(['template' => $draft, 'usaha' => [
-                    'nama' => $prospect->name, 'kategori' => $prospect->category, 'segmen' => $prospect->segment, 'kota' => $prospect->city,
+                    'nama' => $prospect->name, 'nama_pemilik' => $prospect->owner_name, 'kategori' => $prospect->category, 'segmen' => $prospect->segment, 'kota' => $prospect->city,
                     'punya_website' => filled($prospect->website), 'alasan_cocok' => $prospect->score_reason,
                 ]], JSON_UNESCAPED_UNICODE), 1000);
                 $json = json_decode((string) preg_replace('/^[^{]*|[^}]*$/s', '', $answer), true);
@@ -312,8 +317,8 @@ class ProspectAgent
     }
 
     /**
-     * Email, WA & Instagram bisnis dari halaman depan website (kalau ada). Skor naik kalau email ditemukan, dan kalau
-     * akun IG-nya aktif (pengikut & jumlah postingan). Email di bio IG dipakai kalau website tidak punya.
+     * Email, WA, Instagram & pemilik dari halaman depan website (kalau ada). Skor naik kalau email ditemukan, dan kalau
+     * akun IG-nya aktif (pengikut & jumlah postingan).
      */
     private function enrich(array $place): array
     {
@@ -332,18 +337,72 @@ class ProspectAgent
             if (empty($place['whatsapp']) && preg_match('#(?:wa\.me/|api\.whatsapp\.com/send\?phone=)(62\d{8,13})#', $html, $wa)) {
                 $place['whatsapp'] = $wa[1];
             }
-
-            $place['instagram'] = InstagramLookup::handle($html);
         }
 
-        if (! empty($place['instagram']) && ($ig = $this->instagram->profile($place['instagram']))) {
-            $place['instagram_followers'] = $ig['followers'];
-            $place['email'] = ($place['email'] ?? null) ?: $ig['email'];
-            $place['score'] = min(100, $place['score'] + ($ig['followers'] >= 500 ? 10 : ($ig['followers'] >= 100 ? 5 : 0)) + ($ig['media'] >= 30 ? 5 : 0));
-            $place['score_reason'] = mb_substr(trim(($place['score_reason'] ?? '').', IG @'.$place['instagram'].' · '.number_format($ig['followers'], 0, ',', '.').' pengikut', ', '), 0, 200);
+        $found = $this->owner($html, $place['website'] ?? null, $place['name'], null);
+        $place = array_merge($place, array_filter($found, fn ($v) => $v !== null)) + ['email' => null];
+        $place['email'] = $place['email'] ?: $found['bio_email'];
+
+        if ($found['instagram_followers'] !== null) {
+            $place['score'] = min(100, $place['score'] + ($found['instagram_followers'] >= 500 ? 10 : ($found['instagram_followers'] >= 100 ? 5 : 0)) + ($found['media'] >= 30 ? 5 : 0));
+            $place['score_reason'] = mb_substr(trim(($place['score_reason'] ?? '').', IG @'.$found['instagram'].' · '.number_format($found['instagram_followers'], 0, ',', '.').' pengikut', ', '), 0, 200);
         }
 
         return $place;
+    }
+
+    /**
+     * Pemilik untuk prospek lama yang belum pernah dicari (punya website atau IG). Hanya mengisi kolom yang masih
+     * kosong, jadi isian manual tidak tertimpa. Tiap prospek dicek sekali (owner_checked_at).
+     */
+    public function findOwners(): void
+    {
+        Prospect::whereNull('owner_checked_at')->where('is_closed', false)->whereIn('status', ['new', 'contacted'])
+            ->where(fn ($q) => $q->whereNotNull('website')->orWhereNotNull('instagram'))
+            ->orderByDesc('score')->limit(self::OWNER_BACKFILL)->get()
+            ->each(function (Prospect $prospect) {
+                $found = $this->owner($prospect->website ? $this->fetchPage($prospect->website) : '', $prospect->website, $prospect->name, $prospect->instagram);
+                $found['email'] = $found['bio_email'];
+                $blank = array_filter(['instagram', 'instagram_followers', 'email', 'owner_name', 'owner_instagram'], fn ($key) => blank($prospect->{$key}) && $found[$key] !== null);
+
+                $prospect->forceFill(array_intersect_key($found, array_flip([...$blank, 'owner_checked_at']))
+                    + (array_intersect($blank, ['owner_name', 'owner_instagram']) ? ['owner_source' => $found['owner_source']] : []))->save();
+            });
+    }
+
+    /**
+     * Cari pemilik: halaman depan -> halaman "Tentang Kami" (kalau di depan belum ketemu) -> bio Instagram usaha.
+     *
+     * @return array{instagram: ?string, instagram_followers: ?int, media: int, bio_email: ?string, owner_name: ?string, owner_instagram: ?string, owner_source: ?string, owner_checked_at: \Illuminate\Support\Carbon}
+     */
+    private function owner(string $html, ?string $website, string $business, ?string $instagram): array
+    {
+        $text = OwnerFinder::text($html);
+        $name = OwnerFinder::name($text, $business);
+        $ownerIg = OwnerFinder::instagram($text);
+
+        if ($html !== '' && ! $name && ! $ownerIg && $website && ($about = OwnerFinder::aboutLink($html, $website))) {
+            $page = $this->fetchPage($about);
+            $html .= $page;
+            $text = OwnerFinder::text($page);
+            [$name, $ownerIg] = [OwnerFinder::name($text, $business), OwnerFinder::instagram($text)];
+        }
+
+        $source = $name || $ownerIg ? 'website' : null;
+        $instagram = $instagram ?: InstagramLookup::handle($html);
+        $ig = $instagram ? $this->instagram->profile($instagram) : null;
+
+        if ($ig && ! $name && ! $ownerIg) {
+            [$name, $ownerIg] = [OwnerFinder::name($ig['bio'], $business), OwnerFinder::instagram($ig['bio'])];
+            $source = $name || $ownerIg ? 'instagram' : null;
+        }
+
+        $ownerIg = $ownerIg !== $instagram ? $ownerIg : null;   // akun usahanya sendiri, bukan akun pemilik
+
+        return [
+            'instagram' => $instagram, 'instagram_followers' => $ig['followers'] ?? null, 'media' => $ig['media'] ?? 0, 'bio_email' => $ig['email'] ?? null,
+            'owner_name' => $name, 'owner_instagram' => $ownerIg, 'owner_source' => $name || $ownerIg ? $source : null, 'owner_checked_at' => now(),
+        ];
     }
 
     /**

@@ -187,7 +187,7 @@
                         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
                             <div>
                                 <h6 class="mb-1">Template email</h6>
-                                <div class="small text-muted"><code>{nama}</code> <code>{kota}</code> <code>{segmen}</code> diganti otomatis; kalau AI aktif, AI menyesuaikan draf prospek
+                                <div class="small text-muted"><code>{nama}</code> <code>{pemilik}</code> <code>{kota}</code> <code>{segmen}</code> diganti otomatis ({pemilik} = nama pemilik kalau ketemu, selain itu "Bapak/Ibu pemilik …"); kalau AI aktif, AI menyesuaikan draf prospek
                                     pencarian dari template ini. Di akhir email selalu ditambahkan link kecil untuk berhenti menerima email promo.
                                     Tampilan berdesain: <code># Judul besar</code> · <code>[tombol: Teks | https://...]</code> · <code>[gambar: https://...jpg]</code> (masing-masing satu baris).</div>
                             </div>
@@ -320,6 +320,9 @@
                             <div class="d-flex align-items-center gap-2 border rounded bg-white px-2 py-1">
                                 <a href="https://www.instagram.com/{{ $item->instagram }}/" target="_blank" rel="noopener nofollow" class="small fw-semibold">{{ '@'.$item->instagram }}</a>
                                 <span class="small text-muted">{{ $item->name }}{{ $item->instagram_followers ? ' · '.number_format($item->instagram_followers, 0, ',', '.').' pengikut' : '' }}</span>
+                                @if ($item->owner_instagram)
+                                    <a href="https://www.instagram.com/{{ $item->owner_instagram }}/" target="_blank" rel="noopener nofollow" class="small" title="Akun pemilik {{ $item->owner_name }}">pemilik {{ '@'.$item->owner_instagram }}</a>
+                                @endif
                                 <form method="POST" action="{{ route('superadmin.tools.prospects.followed', $item) }}" class="d-inline">
                                     @csrf
                                     <button type="submit" class="btn btn-sm btn-outline-success py-0">Sudah</button>
@@ -365,6 +368,13 @@
                     <label class="form-label small text-muted mb-1">Sampai</label>
                     <input type="date" name="to" class="form-control @error('to') is-invalid @enderror" value="{{ request('to') }}" max="{{ now()->toDateString() }}">
                     @error('to') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-muted mb-1">Pemilik</label>
+                    <select name="owner" class="form-select" onchange="this.form.submit()">
+                        <option value="">Semua</option>
+                        <option value="1" @selected(request('owner') === '1')>Sudah ketemu</option>
+                    </select>
                 </div>
                 <div class="col-12 col-md-3 d-flex gap-2">
                     <button type="submit" class="btn btn-primary flex-grow-1" title="Filter"><i class="ri-search-line"></i></button>
@@ -451,6 +461,11 @@
                                 <td class="text-nowrap">
                                     {{ $prospect->phone ?: ($prospect->whatsapp ? '+'.$prospect->whatsapp : '-') }}
                                     @if ($prospect->email) <span class="sub">{{ $prospect->email }}</span> @endif
+                                    @if ($prospect->owner_name || $prospect->owner_instagram)
+                                        <span class="sub" title="Pemilik (sumber: {{ $prospect->owner_source }})"><i class="ri-user-star-line"></i> {{ $prospect->owner_name }}
+                                            @if ($prospect->owner_instagram) <a href="https://www.instagram.com/{{ $prospect->owner_instagram }}/" target="_blank" rel="noopener nofollow">{{ '@'.$prospect->owner_instagram }}</a> @endif
+                                        </span>
+                                    @endif
                                     @if ($prospect->opening_hours) <span class="sub"><i class="ri-time-line"></i> {{ $prospect->opening_hours }}</span> @endif
                                 </td>
                                 <td style="max-width: 200px">
@@ -541,6 +556,14 @@
                                         <div class="col-12 col-md-3">
                                             <label class="form-label small text-muted mb-1">Instagram</label>
                                             <input type="text" name="instagram" class="form-control form-control-sm" maxlength="60" value="{{ $prospect->instagram ? '@'.$prospect->instagram : '' }}" placeholder="@namaakun">
+                                        </div>
+                                        <div class="col-12 col-md-3">
+                                            <label class="form-label small text-muted mb-1">Nama pemilik</label>
+                                            <input type="text" name="owner_name" class="form-control form-control-sm" maxlength="100" value="{{ $prospect->owner_name }}">
+                                        </div>
+                                        <div class="col-12 col-md-3">
+                                            <label class="form-label small text-muted mb-1">IG pemilik</label>
+                                            <input type="text" name="owner_instagram" class="form-control form-control-sm" maxlength="60" value="{{ $prospect->owner_instagram ? '@'.$prospect->owner_instagram : '' }}" placeholder="@akunpemilik">
                                         </div>
                                         <div class="col-12 col-md-4">
                                             <label class="form-label small text-muted mb-1">Catatan</label>

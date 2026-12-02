@@ -41,10 +41,10 @@ class InstagramLookup
     }
 
     /**
-     * Data publik akun bisnis/kreator: followers, media, bio, email di bio. Null kalau akun pribadi / tidak ada /
+     * Data publik akun bisnis/kreator: followers, media, email di bio, bio (untuk mencari pemilik, lihat OwnerFinder). Null kalau akun pribadi / tidak ada /
      * IG bizbos belum tersambung / batas putaran habis. Hasil disimpan 7 hari supaya tidak memanggil ulang.
      *
-     * @return array{followers: int, media: int, email: ?string}|null
+     * @return array{followers: int, media: int, email: ?string, bio: string}|null
      */
     public function profile(string $handle): ?array
     {
@@ -54,7 +54,7 @@ class InstagramLookup
             return null;
         }
 
-        return Cache::remember('prospect:ig:'.$handle, now()->addDays(7), function () use ($account, $handle) {
+        return Cache::remember('prospect:ig2:'.$handle, now()->addDays(7), function () use ($account, $handle) {
             if ($this->calls >= self::MAX_PER_RUN) {
                 return null;
             }
@@ -77,6 +77,7 @@ class InstagramLookup
                 'followers' => (int) ($ig['followers_count'] ?? 0),
                 'media' => (int) ($ig['media_count'] ?? 0),
                 'email' => isset($email[0]) && filter_var($email[0], FILTER_VALIDATE_EMAIL) ? strtolower($email[0]) : null,
+                'bio' => mb_substr((string) ($ig['biography'] ?? ''), 0, 300),
             ];
         });
     }

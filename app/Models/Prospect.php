@@ -49,7 +49,7 @@ class Prospect extends Model
 
     protected $fillable = [
         'source', 'external_id', 'name', 'category', 'segment', 'score', 'score_reason', 'address', 'city', 'province', 'postal_code', 'phone', 'whatsapp',
-        'email', 'website', 'instagram', 'instagram_followers', 'rating', 'rating_count', 'opening_hours', 'maps_url', 'lat', 'lon', 'is_closed',
+        'email', 'website', 'instagram', 'instagram_followers', 'owner_name', 'owner_instagram', 'owner_source', 'rating', 'rating_count', 'opening_hours', 'maps_url', 'lat', 'lon', 'is_closed',
         'status', 'notes', 'contacted_at', 'created_by',
     ];
 
@@ -57,7 +57,7 @@ class Prospect extends Model
     {
         return ['rating' => 'float', 'rating_count' => 'integer', 'lat' => 'float', 'lon' => 'float', 'is_closed' => 'boolean', 'contacted_at' => 'datetime',
             'wa_excluded' => 'boolean', 'wa_queued_at' => 'datetime', 'wa_greeted_at' => 'datetime', 'wa_followed_at' => 'datetime', 'wa_replied_at' => 'datetime',
-            'instagram_followers' => 'integer', 'instagram_followed_at' => 'datetime'];
+            'instagram_followers' => 'integer', 'instagram_followed_at' => 'datetime', 'owner_checked_at' => 'datetime'];
     }
 
     /**
@@ -85,7 +85,8 @@ class Prospect extends Model
                 'created_by' => $userId,
             ] + array_map(fn ($value) => $value === '' ? null : $value, array_intersect_key($row, array_flip([
                 'name', 'category', 'segment', 'score', 'score_reason', 'address', 'city', 'province', 'postal_code',
-                'phone', 'whatsapp', 'email', 'website', 'instagram', 'instagram_followers', 'maps_url', 'lat', 'lon',
+                'phone', 'whatsapp', 'email', 'website', 'instagram', 'instagram_followers', 'owner_name', 'owner_instagram', 'owner_source',
+                'owner_checked_at', 'maps_url', 'lat', 'lon',
             ]))));
             $saved++;
         }

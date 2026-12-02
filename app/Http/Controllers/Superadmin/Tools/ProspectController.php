@@ -23,11 +23,14 @@ class ProspectController extends Controller
     /** Kolom Excel, mengikuti Google Maps + follow-up. */
     private const COLUMNS = [
         'name' => 'Nama', 'category' => 'Kategori', 'segment' => 'Segmen', 'score' => 'Skor', 'score_reason' => 'Alasan Skor', 'address' => 'Alamat', 'city' => 'Kecamatan / Kota', 'province' => 'Provinsi',
-        'postal_code' => 'Kode Pos', 'phone' => 'Telepon', 'whatsapp' => 'WhatsApp', 'email' => 'Email', 'website' => 'Website', 'instagram' => 'Instagram', 'instagram_followers' => 'Pengikut IG',
+        'postal_code' => 'Kode Pos', 'phone' => 'Telepon', 'whatsapp' => 'WhatsApp', 'email' => 'Email', 'website' => 'Website', 'instagram' => 'Instagram', 'instagram_followers' => 'Pengikut IG', 'owner_name' => 'Pemilik', 'owner_instagram' => 'IG Pemilik',
         'rating' => 'Rating', 'rating_count' => 'Jumlah Ulasan', 'opening_hours' => 'Jam Buka', 'maps_url' => 'Link Peta',
         'lat' => 'Latitude', 'lon' => 'Longitude', 'is_closed' => 'Buka / Tutup', 'status' => 'Status', 'notes' => 'Catatan',
         'contacted_at' => 'Dihubungi', 'created_at' => 'Disimpan',
     ];
+
+    /** Akun Instagram yang diketik manual: @akun, akun, atau link profil. */
+    private const INSTAGRAM = 'regex:#^@?(?:(?:https?://)?(?:www\.)?instagram\.com/)?[A-Za-z0-9._]{1,30}/?$#';
 
     public function index(Request $request): View
     {
@@ -265,7 +268,7 @@ class ProspectController extends Controller
         return back()->with('success', 'Agent sedang berjalan. Muat ulang halaman ini 1-2 menit lagi untuk melihat riwayatnya.');
     }
 
-    /** Ubah status, catatan, dan kolom yang diisi manual (rating, ulasan, jam buka, email, website). */
+    /** Ubah status, catatan, dan kolom yang diisi manual (rating, ulasan, jam buka, email, website, Instagram, pemilik). */
     public function update(Request $request, Prospect $prospect): RedirectResponse
     {
         $data = $request->validate([
@@ -276,12 +279,19 @@ class ProspectController extends Controller
             'opening_hours' => ['nullable', 'string', 'max:300'],
             'email' => ['nullable', 'email', 'max:150'],
             'website' => ['nullable', 'url:http,https', 'max:300'],
-            'instagram' => ['nullable', 'string', 'max:60', 'regex:#^@?(?:(?:https?://)?(?:www\.)?instagram\.com/)?[A-Za-z0-9._]{1,30}/?$#'],
+            'instagram' => ['nullable', 'string', 'max:60', self::INSTAGRAM],
+            'owner_name' => ['nullable', 'string', 'max:100'],
+            'owner_instagram' => ['nullable', 'string', 'max:60', self::INSTAGRAM],
             'phone' => ['nullable', 'string', 'max:30'],
-        ], ['instagram.regex' => 'Isi akun Instagram seperti @namaakun atau link instagram.com/namaakun.']);
+        ], ['instagram.regex' => 'Isi akun Instagram seperti @namaakun atau link instagram.com/namaakun.', 'owner_instagram.regex' => 'Isi akun Instagram pemilik seperti @namaakun.']);
 
         // "@akun" / link profil -> "akun".
-        $data['instagram'] = $data['instagram'] ? strtolower(trim(preg_replace('#^@|^(https?://)?(www\.)?instagram\.com/|/$#i', '', $data['instagram']), '/')) : null;
+        foreach (['instagram', 'owner_instagram'] as $key) {
+            $data[$key] = filled($data[$key] ?? null) ? strtolower(trim(preg_replace('#^@|^(https?://)?(www\.)?instagram\.com/|/$#i', '', $data[$key]), '/')) : null;
+        }
+
+        $data['owner_name'] = filled($data['owner_name'] ?? null) ? trim(strip_tags($data['owner_name'])) : null;
+        $data['owner_source'] = $data['owner_name'] !== $prospect->owner_name || $data['owner_instagram'] !== $prospect->owner_instagram ? 'manual' : $prospect->owner_source;
 
         // Nomor HP 08xx / +628xx -> WhatsApp 628xx.
         $digits = preg_replace('/^0/', '62', preg_replace('/\D+/', '', (string) ($data['phone'] ?? '')));
@@ -361,6 +371,7 @@ class ProspectController extends Controller
             'segment' => ['nullable', 'string', 'max:60'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'owner' => ['nullable', 'boolean'],
         ], ['to.after_or_equal' => 'Tanggal "sampai" tidak boleh lebih awal dari tanggal "dari".']);
         $search = trim((string) ($data['search'] ?? ''));
 
@@ -368,11 +379,13 @@ class ProspectController extends Controller
             ->when($withStatus ? ($data['status'] ?? null) : null, fn ($q, $status) => $q->where('status', $status))
             ->when($data['city'] ?? null, fn ($q, $city) => $q->where('city', $city))
             ->when($data['segment'] ?? null, fn ($q, $segment) => $q->where('segment', $segment))
+            ->when($data['owner'] ?? false, fn ($q) => $q->where(fn ($w) => $w->whereNotNull('owner_name')->orWhereNotNull('owner_instagram')))
             // Rentang tanggal kolom "Disimpan" (created_at). Zona waktu aplikasi Asia/Jakarta, jadi
             // whereDate memotong hari memakai tanggal WIB -- sama dengan yang dilihat di layar & Excel.
             ->when($data['from'] ?? null, fn ($q, $from) => $q->whereDate('created_at', '>=', $from))
             ->when($data['to'] ?? null, fn ($q, $to) => $q->whereDate('created_at', '<=', $to))
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")
-                ->orWhere('category', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%")->orWhere('address', 'like', "%{$search}%")));
+                ->orWhere('category', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%")->orWhere('address', 'like', "%{$search}%")
+                ->orWhere('owner_name', 'like', "%{$search}%")->orWhere('instagram', 'like', "%{$search}%")));
     }
 }

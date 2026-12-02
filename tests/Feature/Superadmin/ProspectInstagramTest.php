@@ -34,7 +34,7 @@ it('membaca pengikut & email bio lewat Business Discovery memakai akun IG bizbos
         'followers_count' => 820, 'media_count' => 45, 'biography' => 'Les piano & gitar. Info: Admin@NadaMusik.id',
     ], 'id' => '1789'])]);
 
-    expect(app(InstagramLookup::class)->profile('nadamusik'))->toBe(['followers' => 820, 'media' => 45, 'email' => 'admin@nadamusik.id']);
+    expect(app(InstagramLookup::class)->profile('nadamusik'))->toBe(['followers' => 820, 'media' => 45, 'email' => 'admin@nadamusik.id', 'bio' => 'Les piano & gitar. Info: Admin@NadaMusik.id']);
     Http::assertSent(fn ($request) => str_contains($request->url(), '/1789') && str_contains($request->url(), 'business_discovery.username%28nadamusik%29'));
 });
 
