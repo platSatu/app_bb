@@ -140,7 +140,7 @@ class WhatsAppAgent
             // Prospek yang disapa agent: obrolan diarahkan sampai mau mencoba bizbos (lihat BizbosBrain::prospectRules).
             $prospect = $this->prospects->prospectForChat($chat);
             $context = ['channel' => 'WhatsApp', 'kind' => 'dm'] + ($prospect ? ['prospect' => [
-                'name' => $prospect->name, 'category' => $prospect->category, 'city' => $prospect->city,
+                'name' => $prospect->name, 'category' => $prospect->category, 'city' => $prospect->city, 'segment' => $prospect->segment,
             ]] : []);
 
             $result = $this->brain->answer($this->history($chat, $message), $context, 1500);

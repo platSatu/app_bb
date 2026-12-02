@@ -4,6 +4,7 @@ namespace App\Services\Agent;
 
 use App\Models\AiKnowledgeNote;
 use App\Models\AiProvider;
+use App\Models\ProspectAgentSetting;
 use App\Models\SocialInboxSetting;
 use App\Services\Ai\AiClient;
 use RuntimeException;
@@ -42,7 +43,8 @@ class BizbosBrain
      * Jawaban untuk percakapan. $context: channel (label, mis. "Instagram"), kind (dm | comment | test).
      *
      * @param  list<array{role: 'user'|'assistant', content: string}>  $history  diakhiri pesan user
-     * $context['prospect'] (opsional): nama, kategori, kota prospek yang disapa agent -> aturan sales ditambahkan.
+     * $context['prospect'] (opsional): nama, kategori, kota, segmen prospek yang disapa agent -> aturan sales ditambahkan
+     * (segmen "Mitra ..." = ajakan kerja sama referral, bukan penawaran bizbos).
      *
      * @return array{text: ?string, handoff: bool, interested: bool, declined: bool}
      */
@@ -132,6 +134,10 @@ class BizbosBrain
 
         $who = trim(implode(', ', array_filter([$prospect['name'] ?? null, $prospect['category'] ?? null, $prospect['city'] ?? null])));
 
+        if (ProspectAgentSetting::isPartner($prospect['segment'] ?? null)) {
+            return $this->partnerRules($who, (string) $prospect['segment']);
+        }
+
         return "\n\nKONTEKS: orang ini calon pengguna yang kamu sapa lebih dulu lewat WhatsApp ({$who}). Mereka belum tentu kenal bizbos.\n"
             ."Arah obrolan, satu langkah per balasan, jangan terburu-buru: pastikan nomor dan usahanya benar -> kenalkan diri singkat dari tim bizbos "
             ."-> tanyakan cara mereka mengelola jadwal, murid, atau tagihan sekarang -> tawarkan hanya fitur yang relevan dengan jawabannya "
@@ -139,6 +145,35 @@ class BizbosBrain
             ."Kalau mereka bertanya dari mana kamu tahu nomornya: jawab jujur dari informasi usaha mereka yang tercantum publik di internet/peta.\n"
             ."Tambahkan ".self::INTERESTED." di akhir jawaban kalau mereka jelas tertarik (mau coba, minta link, minta demo, tanya harga dengan serius).\n"
             ."Kalau mereka jelas tidak tertarik atau minta tidak dihubungi: balas singkat dengan sopan, terima kasih, jangan membujuk, dan tambahkan ".self::DECLINED." di akhir.";
+    }
+
+    /**
+     * Calon MITRA (toko alat musik, studio musik, servis piano, ...): pelanggan mereka banyak pemilik tempat les. Ajak
+     * kerja sama lewat kode referral; sesudah resmi bergabung, minta pasang story IG/TikTok & tag bizbos. Hal di luar itu
+     * (kontrak, komisi lain, iklan berbayar) diserahkan ke admin.
+     */
+    private function partnerRules(string $who, string $segment): string
+    {
+        $studio = str_contains(mb_strtolower($segment), 'studio')
+            ? 'Kalau usahanya studio musik, boleh tanyakan sekali apakah booking studionya masih lewat chat; kalau iya, bilang tim bizbos sedang '
+                .'menyiapkan fitur booking dan tawarkan untuk dikabari lebih dulu (jangan janjikan tanggal atau fitur detail).'."\n"
+            : '';
+
+        return "\n\nKONTEKS: orang ini calon MITRA yang kamu sapa lebih dulu lewat WhatsApp ({$who}). Pelanggan usaha mereka banyak yang pemilik "
+            ."tempat les/kursus. Tujuanmu mengajak KERJA SAMA, bukan menjual bizbos ke mereka.\n"
+            .'Arah obrolan, satu langkah per balasan: pastikan nomor dan usahanya benar -> kenalkan diri singkat dari tim bizbos (aplikasi jadwal, '
+            .'absensi & tagihan untuk tempat les) -> tanyakan apakah pelanggan mereka banyak yang punya tempat les -> tawarkan program mitra: '
+            .'daftar akun gratis, ambil kode referral di menu Referral, bagikan ke pemilik tempat les yang mereka kenal, dan dapat komisi '
+            .ProspectAgentSetting::PARTNER_COMMISSION.'% dari setiap pembayaran tempat les yang daftar lewat kode itu -> kalau setuju, berikan link daftar: '
+            .route('register').".\n"
+            ."Kalau mereka sudah setuju bergabung: ajak dengan sopan pasang story Instagram/TikTok tentang kerja sama ini dan tag akun bizbos (@bizbos.id di Instagram), "
+            ."supaya pelanggan mereka tahu. Ini permintaan, bukan syarat.\n"
+            .$studio
+            .'Jawab persis '.self::HANDOFF.' kalau mereka minta kontrak/perjanjian tertulis, komisi atau bayaran di luar '.ProspectAgentSetting::PARTNER_COMMISSION
+            ."%, iklan berbayar, atau syarat lain yang tidak disebut di sini.\n"
+            ."Kalau mereka bertanya dari mana kamu tahu nomornya: jawab jujur dari informasi usaha mereka yang tercantum publik di internet/peta.\n"
+            .'Tambahkan '.self::INTERESTED.' di akhir jawaban kalau mereka jelas tertarik jadi mitra (mau daftar, minta link, minta penjelasan lanjut).'."\n"
+            .'Kalau mereka jelas tidak tertarik atau minta tidak dihubungi: balas singkat dengan sopan, terima kasih, jangan membujuk, dan tambahkan '.self::DECLINED.' di akhir.';
     }
 
     /** Bagian yang berubah per pesan (tidak di-cache): channel & tanggal. */

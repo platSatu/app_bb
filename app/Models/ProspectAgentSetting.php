@@ -15,8 +15,20 @@ class ProspectAgentSetting extends Model
         ['name' => 'Kursus musik', 'keywords' => ['kursus musik', 'les piano', 'les gitar']],
         ['name' => 'Kursus bahasa', 'keywords' => ['kursus bahasa', 'kursus bahasa inggris', 'kursus mandarin']],
         ['name' => 'Bimbel', 'keywords' => ['bimbel', 'bimbingan belajar']],
-        ['name' => 'Studio & sanggar', 'keywords' => ['studio yoga', 'pilates', 'sanggar tari', 'studio dance']],
+        ['name' => 'Mitra Toko alat musik', 'keywords' => ['toko alat musik', 'toko piano', 'toko gitar']],
+        ['name' => 'Mitra Studio musik', 'keywords' => ['studio musik', 'rental studio band', 'studio rekaman']],
+        ['name' => 'Mitra Servis piano', 'keywords' => ['servis piano', 'stem piano']],
     ];
+
+    /**
+     * Segmen yang namanya diawali "Mitra" = calon MITRA (toko alat musik, studio musik, dll.), bukan calon pelanggan:
+     * Agent 1 mengajak kerja sama lewat kode referral, bukan menawarkan bizbos. Semua segmen Mitra berbagi satu giliran
+     * pencarian (dengan 3 segmen pelanggan, kira-kira 1 dari 4 tempat yang dicari adalah calon mitra).
+     */
+    public const PARTNER_PREFIX = 'Mitra';
+
+    /** Komisi mitra dari setiap pembayaran pelanggan yang daftar lewat kode referralnya (diatur per kode di Referral). */
+    public const PARTNER_COMMISSION = 30;
 
     public const DEFAULT_CITIES = [
         'Jakarta Selatan', 'Jakarta Barat', 'Jakarta Timur', 'Jakarta Utara', 'Jakarta Pusat',
@@ -32,6 +44,15 @@ class ProspectAgentSetting extends Model
             ."Indonesia. Dengan bizbos Anda bisa mengatur jadwal kelas, menagih biaya bulanan lewat link bayar (QRIS, virtual account, "
             ."e-wallet), dan mengirim pengingat otomatis lewat WhatsApp, semuanya dalam satu aplikasi.\n\n[tombol: Coba bizbos gratis | https://app.bizbos.id]"
             ."\n\nKalau berminat, cukup balas email ini. Kami bantu demo singkat 15 menit secara online, gratis.\n\nSalam hangat,\nTim bizbos",
+    ];
+
+    /** Template email pembuka untuk segmen Mitra yang belum punya template sendiri. */
+    public const DEFAULT_PARTNER_TEMPLATE = [
+        'subject' => 'Ajakan kerja sama untuk {nama}',
+        'body' => "# Pelanggan Anda pemilik tempat les? Ada komisi untuk Anda\n\nHalo {pemilik},\n\nKami dari bizbos, aplikasi jadwal, absensi & "
+            ."tagihan untuk tempat les dan kursus. Banyak pelanggan {nama} adalah pemilik tempat les, jadi kami ingin mengajak kerja sama: "
+            .'setiap tempat les yang mendaftar lewat kode referral Anda, Anda mendapat komisi '.self::PARTNER_COMMISSION."% dari pembayarannya.\n\n"
+            ."[tombol: Daftar & ambil kode referral | https://app.bizbos.id]\n\nKalau tertarik, cukup balas email ini, kami jelaskan singkat.\n\nSalam hangat,\nTim bizbos",
     ];
 
     /** "Segmen" kontak hasil import Excel: punya template sendiri, tidak dipakai untuk mencari tempat. */
@@ -81,6 +102,11 @@ class ProspectAgentSetting extends Model
      */
     public const PRIORITY_AREAS = ['jakarta', 'bogor', 'depok', 'tangerang', 'bekasi'];
 
+    public static function isPartner(?string $segment): bool
+    {
+        return str_starts_with(mb_strtolower(trim((string) $segment)), mb_strtolower(self::PARTNER_PREFIX));
+    }
+
     public static function isPriorityArea(string $city): bool
     {
         $city = mb_strtolower($city);
@@ -113,21 +139,15 @@ class ProspectAgentSetting extends Model
             }
         }
 
-        $keywords = [];
+        // Segmen Mitra digabung jadi satu giliran supaya calon pelanggan tetap mayoritas.
+        $groups = [];
 
-        for ($i = 0; $bySegment !== []; $i++) {
-            foreach ($bySegment as $name => $list) {
-                $list = array_keys($list);
-
-                if (! isset($list[$i])) {
-                    unset($bySegment[$name]);
-
-                    continue;
-                }
-
-                $keywords[] = ['segment' => $name, 'keyword' => $list[$i]];
-            }
+        foreach ($bySegment as $name => $list) {
+            $groups[self::isPartner($name) ? "\0mitra" : $name][] = array_map(fn ($keyword) => ['segment' => $name, 'keyword' => $keyword], array_keys($list));
         }
+
+        $groups = array_map(fn (array $lists) => self::interleave($lists), $groups);
+        $keywords = self::interleave(array_values($groups));
 
         $cities = array_values($this->cities ?? []);
 
@@ -198,8 +218,31 @@ class ProspectAgentSetting extends Model
     /** @return array{subject: string, body: string} */
     public function template(?string $segment): array
     {
-        return ($this->templates ?? [])[(string) $segment]
-            ?? ($segment === self::IMPORT_SEGMENT ? self::DEFAULT_IMPORT_TEMPLATE : self::DEFAULT_TEMPLATE);
+        return ($this->templates ?? [])[(string) $segment] ?? match (true) {
+            $segment === self::IMPORT_SEGMENT => self::DEFAULT_IMPORT_TEMPLATE,
+            self::isPartner($segment) => self::DEFAULT_PARTNER_TEMPLATE,
+            default => self::DEFAULT_TEMPLATE,
+        };
+    }
+
+    /** Selang-seling beberapa daftar: a1, b1, c1, a2, b2, ... (daftar yang habis dilewati). */
+    private static function interleave(array $lists): array
+    {
+        $out = [];
+
+        for ($i = 0; $lists !== []; $i++) {
+            foreach ($lists as $key => $list) {
+                if (! array_key_exists($i, $list)) {
+                    unset($lists[$key]);
+
+                    continue;
+                }
+
+                $out[] = $list[$i];
+            }
+        }
+
+        return $out;
     }
 
     /** Nama segmen yang punya template: segmen pencarian + Kontak import. */

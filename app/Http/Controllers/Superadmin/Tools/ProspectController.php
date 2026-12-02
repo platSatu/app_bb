@@ -372,6 +372,7 @@ class ProspectController extends Controller
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
             'owner' => ['nullable', 'boolean'],
+            'goal' => ['nullable', 'in:customer,partner'],
         ], ['to.after_or_equal' => 'Tanggal "sampai" tidak boleh lebih awal dari tanggal "dari".']);
         $search = trim((string) ($data['search'] ?? ''));
 
@@ -379,6 +380,9 @@ class ProspectController extends Controller
             ->when($withStatus ? ($data['status'] ?? null) : null, fn ($q, $status) => $q->where('status', $status))
             ->when($data['city'] ?? null, fn ($q, $city) => $q->where('city', $city))
             ->when($data['segment'] ?? null, fn ($q, $segment) => $q->where('segment', $segment))
+            ->when($data['goal'] ?? null, fn ($q, $goal) => $goal === 'partner'
+                ? $q->where('segment', 'like', ProspectAgentSetting::PARTNER_PREFIX.'%')
+                : $q->where(fn ($w) => $w->whereNull('segment')->orWhere('segment', 'not like', ProspectAgentSetting::PARTNER_PREFIX.'%')))
             ->when($data['owner'] ?? false, fn ($q) => $q->where(fn ($w) => $w->whereNotNull('owner_name')->orWhereNotNull('owner_instagram')))
             // Rentang tanggal kolom "Disimpan" (created_at). Zona waktu aplikasi Asia/Jakarta, jadi
             // whereDate memotong hari memakai tanggal WIB -- sama dengan yang dilihat di layar & Excel.

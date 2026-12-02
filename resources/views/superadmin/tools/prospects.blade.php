@@ -48,7 +48,8 @@
                             <div class="col-12">
                                 <label class="form-label">Segmen & kata kunci</label>
                                 <textarea name="segments" rows="6" class="form-control font-monospace small" required maxlength="3000">{{ old('segments', $setting->segmentsText()) }}</textarea>
-                                <div class="form-text">Satu baris per segmen: <code>Nama segmen: kata kunci 1, kata kunci 2</code> (maks 20 segmen, 6 kata kunci).</div>
+                                <div class="form-text">Satu baris per segmen: <code>Nama segmen: kata kunci 1, kata kunci 2</code> (maks 20 segmen, 6 kata kunci).
+                                    Nama diawali <code>Mitra</code> (mis. <code>Mitra Toko alat musik: toko alat musik, toko piano</code>) = calon mitra: Agent 1 mengajak kerja sama lewat kode referral ({{ \App\Models\ProspectAgentSetting::PARTNER_COMMISSION }}%), bukan menawarkan bizbos. Semua segmen Mitra berbagi satu giliran pencarian.</div>
                             </div>
                             <div class="col-12">
                                 <label class="form-label">Kota / area</label>
@@ -368,6 +369,14 @@
                     <label class="form-label small text-muted mb-1">Sampai</label>
                     <input type="date" name="to" class="form-control @error('to') is-invalid @enderror" value="{{ request('to') }}" max="{{ now()->toDateString() }}">
                     @error('to') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small text-muted mb-1">Tujuan</label>
+                    <select name="goal" class="form-select" onchange="this.form.submit()">
+                        <option value="">Semua</option>
+                        <option value="customer" @selected(request('goal') === 'customer')>Calon pelanggan</option>
+                        <option value="partner" @selected(request('goal') === 'partner')>Calon mitra</option>
+                    </select>
                 </div>
                 <div class="col-6 col-md-2">
                     <label class="form-label small text-muted mb-1">Pemilik</label>
