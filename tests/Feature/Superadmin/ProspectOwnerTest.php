@@ -2,6 +2,7 @@
 
 use App\Models\Prospect;
 use App\Models\SocialAccount;
+use App\Services\Marketing\InstagramLookup;
 use App\Services\Marketing\OwnerFinder;
 use App\Services\Marketing\ProspectAgent;
 use Illuminate\Support\Facades\Http;
@@ -70,4 +71,15 @@ it('tidak menimpa nama pemilik yang diisi manual', function () {
     expect($prospect->owner_name)->toBe('Pak Yohanes')
         ->and($prospect->owner_instagram)->toBe('maria.piano')
         ->and($prospect->owner_checked_at)->not->toBeNull();
+});
+
+it('menebak akun IG dari nama usaha dan hanya menerima yang kotanya cocok', function () {
+    tap((new SocialAccount())->forceFill(['platform' => 'instagram', 'external_id' => '1789', 'name' => 'bizbos', 'access_token' => 'tok', 'status' => 'connected']))->save();
+    Http::fake(fn ($request) => str_contains($request->url(), 'username%28sekolah_musik_y2k%29')
+        ? Http::response(['business_discovery' => ['followers_count' => 640, 'media_count' => 80, 'biography' => 'Les piano & gitar di Bekasi', 'name' => 'Sekolah Musik Y2K']])
+        : Http::response(['error' => ['message' => 'Invalid user id']], 400));
+    $lookup = app(InstagramLookup::class);
+
+    expect($lookup->guess('Sekolah Musik Y2K', 'Bekasi Kota', null))->toBe('sekolah_musik_y2k')
+        ->and($lookup->guess('Sekolah Musik Y2K', 'Bandung', null))->toBeNull();
 });

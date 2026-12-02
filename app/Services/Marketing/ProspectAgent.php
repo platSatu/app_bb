@@ -2,10 +2,10 @@
 
 namespace App\Services\Marketing;
 
-use App\Models\AiProvider;
 use App\Models\EmailBlast;
 use App\Models\Prospect;
 use App\Models\ProspectAgentSetting;
+use App\Services\Agent\BizbosBrain;
 use App\Services\Ai\AiClient;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -56,7 +56,24 @@ class ProspectAgent
     private const AI_PARTNER = 'Segmen ini calon MITRA, bukan calon pengguna: relevant=true kalau usahanya memang sesuai segmen. Skor tinggi '
         .'kalau pelanggannya kemungkinan banyak pemilik tempat les/kursus atau guru musik, dan mudah dihubungi.';
 
-    public function __construct(private readonly GooglePlacesClient $places, private readonly InstagramLookup $instagram) {}
+    public function __construct(
+        private readonly GooglePlacesClient $places,
+        private readonly InstagramLookup $instagram,
+        private readonly BizbosBrain $brain,
+    ) {}
+
+    /**
+     * AI yang sama dengan Agent 1 (penyedia & model di pengaturan Agent 1; belum dipilih = AI aktif), supaya Agent 3
+     * tidak ikut berhenti saat AI aktif kehabisan token. Null kalau tidak ada AI sama sekali (pakai aturan).
+     */
+    private function ai(): ?AiClient
+    {
+        try {
+            return $this->brain->client();
+        } catch (RuntimeException) {
+            return null;
+        }
+    }
 
     /** @return int jumlah prospek baru yang disimpan (0 kalau belum waktunya / nonaktif). */
     public function run(bool $force = false): int
@@ -99,7 +116,7 @@ class ProspectAgent
     public function draft(ProspectAgentSetting $setting): int
     {
         $taken = Prospect::whereNotNull('outreach_status')->whereNotNull('email')->pluck('email')->map(fn ($e) => strtolower($e))->all();
-        $ai = AiProvider::active() !== null;
+        $ai = $this->ai() !== null;
         $count = 0;
 
         // Kontak import tidak punya skor; kalau "langsung kirim" aktif, mereka tidak perlu draf (lihat sendApproved).
@@ -197,7 +214,7 @@ class ProspectAgent
     public function suggestTemplates(ProspectAgentSetting $setting): int
     {
         $names = collect($setting->segments ?? [])->pluck('name')->all();
-        $answer = AiClient::make()->complete(self::AI_SYSTEM.' Sekarang tugasmu BUKAN menilai: tulis template email perkenalan '
+        $answer = ($this->ai() ?? throw new RuntimeException('Pilih penyedia AI di pengaturan Agent 1 dulu.'))->complete(self::AI_SYSTEM.' Sekarang tugasmu BUKAN menilai: tulis template email perkenalan '
             .'(maks 120 kata, sopan, tanpa harga/diskon, tanpa kalimat berhenti berlangganan) untuk tiap segmen. Boleh pakai {nama} '
             .'(nama usaha) dan {kota}. Baris pertama judul singkat diawali "# ", lalu sapaan & isi, lalu satu baris '
             .'"[tombol: Coba bizbos gratis | https://app.bizbos.id]", lalu ajakan demo online 15 menit gratis dan tanda tangan "Tim bizbos". '
@@ -228,7 +245,7 @@ class ProspectAgent
 
         if ($ai) {
             try {
-                $answer = AiClient::make()->complete(self::AI_DRAFT, json_encode(['template' => $draft, 'usaha' => [
+                $answer = $this->ai()?->complete(self::AI_DRAFT, json_encode(['template' => $draft, 'usaha' => [
                     'nama' => $prospect->name, 'nama_pemilik' => $prospect->owner_name, 'kategori' => $prospect->category, 'segmen' => $prospect->segment, 'kota' => $prospect->city,
                     'punya_website' => filled($prospect->website), 'alasan_cocok' => $prospect->score_reason,
                 ]], JSON_UNESCAPED_UNICODE), 1000);
@@ -287,13 +304,13 @@ class ProspectAgent
             return [$places, false];
         }
 
-        if (AiProvider::active()) {
+        if ($client = $this->ai()) {
             try {
                 $input = $places->take(40)->values()->map(fn ($p, $i) => [
                     'i' => $i, 'nama' => $p['name'], 'kategori' => $p['category'] ?? null,
                     'punya_website' => ! empty($p['website']), 'punya_nomor_hp' => ! empty($p['whatsapp']),
                 ]);
-                $answer = AiClient::make()->complete(self::AI_SYSTEM, 'Segmen dicari: '.$task['segment'].' ('.$task['keyword'].', '.$task['city'].').'.(ProspectAgentSetting::isPartner($task['segment']) ? ' '.self::AI_PARTNER : '')."\nData: ".json_encode($input, JSON_UNESCAPED_UNICODE), 3000);
+                $answer = $client->complete(self::AI_SYSTEM, 'Segmen dicari: '.$task['segment'].' ('.$task['keyword'].', '.$task['city'].').'.(ProspectAgentSetting::isPartner($task['segment']) ? ' '.self::AI_PARTNER : '')."\nData: ".json_encode($input, JSON_UNESCAPED_UNICODE), 3000);
                 $verdicts = collect(json_decode((string) preg_replace('/^[^\[]*|[^\]]*$/s', '', $answer), true) ?: [])->keyBy('i');
 
                 if ($verdicts->isNotEmpty()) {
@@ -343,7 +360,7 @@ class ProspectAgent
             }
         }
 
-        $found = $this->owner($html, $place['website'] ?? null, $place['name'], null);
+        $found = $this->owner($html, $place['website'] ?? null, $place['name'], null, $place['city'] ?? null);
         $place = array_merge($place, array_filter($found, fn ($v) => $v !== null)) + ['email' => null];
         $place['email'] = $place['email'] ?: $found['bio_email'];
 
@@ -356,16 +373,15 @@ class ProspectAgent
     }
 
     /**
-     * Pemilik untuk prospek lama yang belum pernah dicari (punya website atau IG). Hanya mengisi kolom yang masih
+     * Pemilik & akun IG untuk prospek lama yang belum pernah dicari (IG ditebak dari nama kalau tidak ada). Hanya mengisi kolom yang masih
      * kosong, jadi isian manual tidak tertimpa. Tiap prospek dicek sekali (owner_checked_at).
      */
     public function findOwners(): void
     {
         Prospect::whereNull('owner_checked_at')->where('is_closed', false)->whereIn('status', ['new', 'contacted'])
-            ->where(fn ($q) => $q->whereNotNull('website')->orWhereNotNull('instagram'))
             ->orderByDesc('score')->limit(self::OWNER_BACKFILL)->get()
             ->each(function (Prospect $prospect) {
-                $found = $this->owner($prospect->website ? $this->fetchPage($prospect->website) : '', $prospect->website, $prospect->name, $prospect->instagram);
+                $found = $this->owner($prospect->website ? $this->fetchPage($prospect->website) : '', $prospect->website, $prospect->name, $prospect->instagram, $prospect->city);
                 $found['email'] = $found['bio_email'];
                 $blank = array_filter(['instagram', 'instagram_followers', 'email', 'owner_name', 'owner_instagram'], fn ($key) => blank($prospect->{$key}) && $found[$key] !== null);
 
@@ -375,11 +391,12 @@ class ProspectAgent
     }
 
     /**
-     * Cari pemilik: halaman depan -> halaman "Tentang Kami" (kalau di depan belum ketemu) -> bio Instagram usaha.
+     * Cari pemilik: halaman depan -> halaman "Tentang Kami" (kalau di depan belum ketemu) -> bio Instagram usaha
+     * (akun IG dari link di website, atau ditebak dari nama usaha lalu dicocokkan kota/website-nya).
      *
      * @return array{instagram: ?string, instagram_followers: ?int, media: int, bio_email: ?string, owner_name: ?string, owner_instagram: ?string, owner_source: ?string, owner_checked_at: \Illuminate\Support\Carbon}
      */
-    private function owner(string $html, ?string $website, string $business, ?string $instagram): array
+    private function owner(string $html, ?string $website, string $business, ?string $instagram, ?string $city): array
     {
         $text = OwnerFinder::text($html);
         $name = OwnerFinder::name($text, $business);
@@ -393,7 +410,7 @@ class ProspectAgent
         }
 
         $source = $name || $ownerIg ? 'website' : null;
-        $instagram = $instagram ?: InstagramLookup::handle($html);
+        $instagram = $instagram ?: InstagramLookup::handle($html) ?: $this->instagram->guess($business, $city, $website);
         $ig = $instagram ? $this->instagram->profile($instagram) : null;
 
         if ($ig && ! $name && ! $ownerIg) {
