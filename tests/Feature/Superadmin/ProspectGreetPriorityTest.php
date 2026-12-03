@@ -47,8 +47,8 @@ it('arahan obrolan: santai, tawaran resmi, catat penanggung jawab; kenalan tidak
     $stranger = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik']]);
     $known = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik', 'known' => true]]);
 
-    expect($stranger)->toContain(BizbosBrain::OFFER, BizbosBrain::SILENT, '[PJ:', 'KETIGA', 'pastikan nomor')
-        ->and($known)->toContain('KENALAN')->not->toContain('pastikan nomor');
+    expect($stranger)->toContain(BizbosBrain::OFFER, BizbosBrain::SILENT, '[PJ:', 'Balasan kedua', 'JANGAN pernah memastikan ulang', 'bukan calon murid')
+        ->and($known)->toContain('KENALAN')->not->toContain('JANGAN pernah memastikan ulang');
 });
 
 it('formulir otomatis dari bot tempat les tidak dijawab agent', function () {

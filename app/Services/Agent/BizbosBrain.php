@@ -163,10 +163,17 @@ class BizbosBrain
         return "\n\nKONTEKS: orang ini calon pengguna yang kamu sapa lebih dulu lewat WhatsApp ({$who}). "
             .($known ? "Mereka KENALAN: tim bizbos sudah pernah berkunjung ke usahanya, jadi tidak perlu memastikan nomor; ngobrol akrab.\n" : "Mereka belum tentu kenal bizbos.\n")
             .self::CHAT_STYLE
-            ."ARAH OBROLAN (satu langkah per balasan, paling lambat di balasanmu yang KETIGA tawaran sudah disampaikan): "
-            .($known ? '' : 'pastikan nomor & usahanya benar -> ')
-            ."kenalkan diri singkat dari tim bizbos -> tanyakan SATU hal tentang cara mereka mengurus jadwal/murid/tagihan sekarang -> "
-            ."sampaikan tawaran: ".self::OFFER.", dengan link daftar: ".route('register').". Jangan menggali lebih dari satu pertanyaan sebelum tawaran.\n"
+            ."ARAH OBROLAN (tujuan akhir: mereka daftar lewat link, atau setuju dihubungi tim bizbos untuk demo singkat):\n"
+            .($known ? '' : "- Balasan apa pun yang tidak membantah (\"benar\", \"iya\", \"boleh\", \"ada yang bisa dibantu?\") artinya nomornya benar. "
+                ."JANGAN pernah memastikan ulang atau menanyakan maksud jawaban mereka.\n")
+            ."- Kalau mereka mengira kamu orang tua/calon murid (tanya kelas, biaya les, jadwal les): luruskan singkat bahwa kamu dari tim bizbos, bukan calon murid.\n"
+            ."- Balasan pertamamu: kenalan singkat dari tim bizbos + satu manfaat (jadwal, absensi, tagihan SPP & pengingat WA otomatis) + SATU pertanyaan ringan "
+            ."tentang cara mereka mengurusnya sekarang.\n"
+            ."- Balasan kedua, apa pun jawabannya: sampaikan tawaran (".self::OFFER.") dengan link daftar ".route('register')
+            .", lalu ajak langkah berikutnya: mau dibantu buatkan akunnya, atau mau dihubungi tim untuk demo singkat 10 menit.\n"
+            ."- SETIAP balasan harus diakhiri ajakan atau pertanyaan yang menggerakkan obrolan. Jangan pernah membalas basa-basi tanpa arah "
+            ."(mis. \"mau menyapa sebentar\").\n"
+            ."- Kalau mereka mau demo/dihubungi: tanyakan waktu yang cocok dan nama yang bisa dihubungi, lalu tambahkan ".self::INTERESTED." di akhir.\n"
             ."Kalau yang membalas tampaknya admin/staf, tanyakan dengan santai info ini sebaiknya disampaikan ke siapa (mis. owner/pengelola). "
             ."Kalau mereka menyebut nama/peran/nomor orang itu, tambahkan [PJ: nama, peran, nomor bila ada] di akhir jawaban.\n"
             ."Kalau mereka sudah memakai aplikasi lain: hargai, jangan menjelekkan. Boleh sekali menawarkan pilihan mencoba bizbos berdampingan "

@@ -331,7 +331,9 @@ class ProspectGreeter
                         .'yang kemarin berkunjung, dan tanyakan kabar dengan akrab. Jangan tanyakan apakah benar dengan usaha ini.',
                     $followup => 'Ini sapaan ulang karena pesan sebelumnya belum dibalas. Jangan ulangi pertanyaan "betul ini dengan ...". Sebut singkat dari '
                         .'bizbos (aplikasi jadwal, absensi & tagihan untuk tempat les), sebut ada '.BizbosBrain::OFFER.', lalu tanya ringan boleh diceritakan singkat atau tidak.',
-                    default => 'Mulai dengan salam waktu yang diberikan, lalu tanyakan apakah benar ini dengan nama usaha tersebut. Jangan jelaskan produk dulu.',
+                    // Sebut "dari tim bizbos" sejak awal supaya tidak dikira orang tua murid yang mau bertanya soal les.
+                    default => 'Mulai dengan salam waktu yang diberikan, sebut singkat "saya dari tim bizbos", lalu tanyakan apakah benar ini dengan nama usaha '
+                        .'tersebut. Jangan jelaskan produk dulu, jangan bilang mau bertanya.',
                 }
                 .' Balas hanya isi pesannya.',
                 json_encode(['salam_waktu' => $greeting, 'nama_usaha' => $name, 'kategori' => $prospect->category, 'kota' => $prospect->city], JSON_UNESCAPED_UNICODE),
@@ -349,7 +351,7 @@ class ProspectGreeter
         $templates = match (true) {
             (bool) $prospect->wa_priority => ["{$greeting} Kak 😊 Ini dari tim bizbos yang kemarin mampir ke {$name}. Apa kabar Kak?"],
             $followup => ["Halo Kak, maaf ganggu lagi 🙏 Saya dari bizbos, aplikasi jadwal & tagihan untuk tempat les. Lagi ada trial gratis 30 hari, boleh saya ceritain singkat?"],
-            default => ["{$greeting}, betul ini dengan {$name}?", "{$greeting} Kak, apakah benar ini dengan {$name}?", "{$greeting} Kak, ini dengan {$name} ya?"],
+            default => ["{$greeting} Kak, saya dari tim bizbos 🙏 betul ini dengan {$name}?", "{$greeting} Kak, saya dari tim bizbos. Ini dengan {$name} ya?"],
         };
 
         return $templates[array_rand($templates)];
