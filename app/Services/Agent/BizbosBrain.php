@@ -172,7 +172,8 @@ class BizbosBrain
             ."Kalau mereka sudah memakai aplikasi lain: hargai, jangan menjelekkan. Boleh sekali menawarkan pilihan mencoba bizbos berdampingan "
             ."selama trial untuk membandingkan, lalu jangan diulang. Kalau mereka keberatan pindah data: sebut tim bizbos bisa bantu input datanya.\n"
             ."Kalau mereka bertanya dari mana kamu tahu nomornya: jawab jujur dari informasi usaha mereka yang tercantum publik di internet/peta.\n"
-            ."Tambahkan ".self::INTERESTED." di akhir jawaban kalau mereka jelas tertarik (mau coba, minta link, minta demo, tanya harga dengan serius).\n"
+            ."Tambahkan ".self::INTERESTED." di akhir jawaban HANYA kalau orangnya sendiri jelas tertarik pada BIZBOS (mau coba, minta link, minta demo, "
+            ."tanya harga bizbos dengan serius). Balasan otomatis, formulir, menu, atau info tentang usaha mereka sendiri BUKAN tanda tertarik.\n"
             ."Kalau mereka jelas tidak tertarik atau minta tidak dihubungi: balas singkat dengan ramah, jangan membujuk, dan tambahkan ".self::DECLINED." di akhir.";
     }
 

@@ -53,8 +53,10 @@ class WhatsAppAgent
 
         return preg_match('/pesan\s*otomatis|balasan\s*otomatis|auto[\s-]*reply|automatic\s*reply|this\s+is\s+an\s+automated|'
             .'(terima\s*kasih|terimakasih|makasih)\s+(telah|sudah|atas)\s+(menghubungi|ketertarikan|pesan)|'
-            .'(ketik|balas|pilih)\s+(angka|nomor|menu|salah\s*satu|info)|di\s*luar\s+jam\s+(kerja|operasional|layanan)/u', $text) === 1
-            || preg_match_all('/(^|\n)\s*\d{1,2}[.)]\s+\S/u', $text) >= 3; // daftar menu bernomor 1. 2. 3.
+            .'(ketik|balas|pilih)\s+(angka|nomor|menu|salah\s*satu|info)|di\s*luar\s+jam\s+(kerja|operasional|layanan)|'
+            .'(mohon|silakan|silahkan)\s+(terlebih\s+dahulu\s+)?(untuk\s+)?(mengisi|isi)|tidak\s+merubah\s+format/u', $text) === 1
+            || preg_match_all('/(^|\n)\s*\d{1,2}[.)]\s+\S/u', $text) >= 3 // daftar menu bernomor 1. 2. 3.
+            || preg_match_all('/(^|\n)[^\n:]{2,40}:\s*(?=\n|$)/u', $text) >= 3; // formulir kosong "Nama :", "Kelas :", ...
     }
 
     /** Lama agent diam di satu chat setelah admin membalas sendiri. */

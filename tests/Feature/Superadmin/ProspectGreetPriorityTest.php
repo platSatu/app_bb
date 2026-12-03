@@ -50,3 +50,11 @@ it('arahan obrolan: santai, tawaran resmi, catat penanggung jawab; kenalan tidak
     expect($stranger)->toContain(BizbosBrain::OFFER, BizbosBrain::SILENT, '[PJ:', 'KETIGA', 'pastikan nomor')
         ->and($known)->toContain('KENALAN')->not->toContain('pastikan nomor');
 });
+
+it('formulir otomatis dari bot tempat les tidak dijawab agent', function () {
+    $form = "Halo, selamat datang 😊\nMohon terlebih dahulu untuk mengisi catatan kunjungan dengan lengkap dan tidak merubah format.\n\nNama Orang Tua :\nNama Anak :\nKelas :";
+
+    expect(App\Services\Agent\WhatsAppAgent::looksAutomated($form))->toBeTrue()
+        ->and(App\Services\Agent\WhatsAppAgent::looksAutomated("Nama Orang Tua :\nNama Anak :\nAsal Sekolah :\nKelas :"))->toBeTrue()
+        ->and(App\Services\Agent\WhatsAppAgent::looksAutomated('Iya betul kak, ini Bimbel Monggo. Ada apa ya?'))->toBeFalse();
+});
