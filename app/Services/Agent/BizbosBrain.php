@@ -24,6 +24,20 @@ class BizbosBrain
 
     public const DECLINED = '[MENOLAK]';
 
+    /** Obrolan sudah selesai (lawan bicara hanya menutup: "makasih", "ok", "siap", 👍): tidak perlu dibalas. */
+    public const SILENT = '[DIAM]';
+
+    /** "[PJ: Bu Maria, owner]" = orang yang disebut sebagai penentu/penanggung jawab; dicatat di prospek. */
+    private const CONTACT = '/\[PJ:\s*([^\]]{2,120})\]/u';
+
+    /** Gaya chat ke prospek: santai seperti orang, bukan bot. */
+    private const CHAT_STYLE = "GAYA: santai & ramah seperti chat biasa (\"Siap Kak\", \"Oke Kak\"), bukan bahasa resmi. 1-2 kalimat saja. "
+        ."Jangan mengulang terima kasih/maaf di setiap balasan. Kalau pesan terakhir mereka hanya menutup obrolan (makasih, ok, siap, sip, 👍) "
+        ."dan tidak ada pertanyaan, jawab persis ".self::SILENT." saja (tidak perlu dibalas).\n";
+
+    /** Tawaran resmi dari admin untuk prospek (jangan menjanjikan promo lain). */
+    public const OFFER = 'trial gratis 30 hari, dan tim bizbos bantu input data murid kalau diperlukan';
+
     public function __construct(private readonly BizbosKnowledge $knowledge) {}
 
     /** Penyedia pilihan agent; kalau kosong/terhapus pakai penyedia aktif. */
@@ -46,26 +60,32 @@ class BizbosBrain
      * $context['prospect'] (opsional): nama, kategori, kota, segmen prospek yang disapa agent -> aturan sales ditambahkan
      * (segmen "Mitra ..." = ajakan kerja sama referral, bukan penawaran bizbos).
      *
-     * @return array{text: ?string, handoff: bool, interested: bool, declined: bool}
+     * @return array{text: ?string, handoff: bool, interested: bool, declined: bool, silent: bool, contact: ?string}
      */
     public function answer(array $history, array $context, int $maxChars = 1000): array
     {
+        $none = ['text' => null, 'handoff' => false, 'interested' => false, 'declined' => false, 'silent' => false, 'contact' => null];
+
         if ($history === []) {
-            return ['text' => null, 'handoff' => false, 'interested' => false, 'declined' => false];
+            return $none;
         }
 
         $setting = SocialInboxSetting::current();
         $answer = $this->client($setting)->chatCached($this->stable($setting), $this->dynamic($setting, $context), $history, 500);
         $answer = trim(preg_replace('/^["“]|["”]$/u', '', trim($answer)));
-        $interested = str_contains($answer, self::INTERESTED);
-        $declined = str_contains($answer, self::DECLINED);
-        $text = trim(str_replace([self::INTERESTED, self::DECLINED], '', $answer));
+        $contact = preg_match(self::CONTACT, $answer, $found) ? trim(strip_tags($found[1])) : null;
+        $flags = ['interested' => str_contains($answer, self::INTERESTED), 'declined' => str_contains($answer, self::DECLINED), 'contact' => $contact];
+        $text = trim(preg_replace(self::CONTACT, '', str_replace([self::INTERESTED, self::DECLINED, self::SILENT], '', $answer)));
 
-        if ($text === '' || str_contains($answer, self::HANDOFF)) {
-            return ['text' => null, 'handoff' => true, 'interested' => $interested, 'declined' => $declined];
+        if (str_contains($answer, self::SILENT)) {
+            return ['silent' => true] + $flags + $none;
         }
 
-        return ['text' => mb_substr($text, 0, $maxChars), 'handoff' => false, 'interested' => $interested, 'declined' => $declined];
+        if ($text === '' || str_contains($answer, self::HANDOFF)) {
+            return ['handoff' => true] + $flags + $none;
+        }
+
+        return ['text' => mb_substr($text, 0, $maxChars)] + $flags + $none;
     }
 
     /**
@@ -138,13 +158,22 @@ class BizbosBrain
             return $this->partnerRules($who, (string) $prospect['segment']);
         }
 
-        return "\n\nKONTEKS: orang ini calon pengguna yang kamu sapa lebih dulu lewat WhatsApp ({$who}). Mereka belum tentu kenal bizbos.\n"
-            ."Arah obrolan, satu langkah per balasan, jangan terburu-buru: pastikan nomor dan usahanya benar -> kenalkan diri singkat dari tim bizbos "
-            ."-> tanyakan cara mereka mengelola jadwal, murid, atau tagihan sekarang -> tawarkan hanya fitur yang relevan dengan jawabannya "
-            ."-> kalau mereka mau mencoba, berikan link daftar gratis: ".route('register').".\n"
+        $known = ! empty($prospect['known']);
+
+        return "\n\nKONTEKS: orang ini calon pengguna yang kamu sapa lebih dulu lewat WhatsApp ({$who}). "
+            .($known ? "Mereka KENALAN: tim bizbos sudah pernah berkunjung ke usahanya, jadi tidak perlu memastikan nomor; ngobrol akrab.\n" : "Mereka belum tentu kenal bizbos.\n")
+            .self::CHAT_STYLE
+            ."ARAH OBROLAN (satu langkah per balasan, paling lambat di balasanmu yang KETIGA tawaran sudah disampaikan): "
+            .($known ? '' : 'pastikan nomor & usahanya benar -> ')
+            ."kenalkan diri singkat dari tim bizbos -> tanyakan SATU hal tentang cara mereka mengurus jadwal/murid/tagihan sekarang -> "
+            ."sampaikan tawaran: ".self::OFFER.", dengan link daftar: ".route('register').". Jangan menggali lebih dari satu pertanyaan sebelum tawaran.\n"
+            ."Kalau yang membalas tampaknya admin/staf, tanyakan dengan santai info ini sebaiknya disampaikan ke siapa (mis. owner/pengelola). "
+            ."Kalau mereka menyebut nama/peran/nomor orang itu, tambahkan [PJ: nama, peran, nomor bila ada] di akhir jawaban.\n"
+            ."Kalau mereka sudah memakai aplikasi lain: hargai, jangan menjelekkan. Boleh sekali menawarkan pilihan mencoba bizbos berdampingan "
+            ."selama trial untuk membandingkan, lalu jangan diulang. Kalau mereka keberatan pindah data: sebut tim bizbos bisa bantu input datanya.\n"
             ."Kalau mereka bertanya dari mana kamu tahu nomornya: jawab jujur dari informasi usaha mereka yang tercantum publik di internet/peta.\n"
             ."Tambahkan ".self::INTERESTED." di akhir jawaban kalau mereka jelas tertarik (mau coba, minta link, minta demo, tanya harga dengan serius).\n"
-            ."Kalau mereka jelas tidak tertarik atau minta tidak dihubungi: balas singkat dengan sopan, terima kasih, jangan membujuk, dan tambahkan ".self::DECLINED." di akhir.";
+            ."Kalau mereka jelas tidak tertarik atau minta tidak dihubungi: balas singkat dengan ramah, jangan membujuk, dan tambahkan ".self::DECLINED." di akhir.";
     }
 
     /**
@@ -161,7 +190,8 @@ class BizbosBrain
 
         return "\n\nKONTEKS: orang ini calon MITRA yang kamu sapa lebih dulu lewat WhatsApp ({$who}). Pelanggan usaha mereka banyak yang pemilik "
             ."tempat les/kursus. Tujuanmu mengajak KERJA SAMA, bukan menjual bizbos ke mereka.\n"
-            .'Arah obrolan, satu langkah per balasan: pastikan nomor dan usahanya benar -> kenalkan diri singkat dari tim bizbos (aplikasi jadwal, '
+            .self::CHAT_STYLE
+            .'Arah obrolan, satu langkah per balasan, paling lambat di balasanmu yang KETIGA ajakan kerja sama sudah disampaikan: pastikan nomor dan usahanya benar -> kenalkan diri singkat dari tim bizbos (aplikasi jadwal, '
             .'absensi & tagihan untuk tempat les) -> tanyakan apakah pelanggan mereka banyak yang punya tempat les -> tawarkan program mitra: '
             .'daftar akun gratis, ambil kode referral di menu Referral, bagikan ke pemilik tempat les yang mereka kenal, dan dapat komisi '
             .ProspectAgentSetting::PARTNER_COMMISSION.'% dari setiap pembayaran tempat les yang daftar lewat kode itu -> kalau setuju, berikan link daftar: '

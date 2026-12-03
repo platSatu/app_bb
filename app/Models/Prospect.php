@@ -57,7 +57,7 @@ class Prospect extends Model
     protected function casts(): array
     {
         return ['rating' => 'float', 'rating_count' => 'integer', 'lat' => 'float', 'lon' => 'float', 'is_closed' => 'boolean', 'contacted_at' => 'datetime',
-            'wa_excluded' => 'boolean', 'wa_queued_at' => 'datetime', 'wa_greeted_at' => 'datetime', 'wa_followed_at' => 'datetime', 'wa_replied_at' => 'datetime',
+            'wa_excluded' => 'boolean', 'wa_priority' => 'boolean', 'wa_queued_at' => 'datetime', 'wa_greeted_at' => 'datetime', 'wa_followed_at' => 'datetime', 'wa_replied_at' => 'datetime',
             'instagram_followers' => 'integer', 'instagram_followed_at' => 'datetime', 'owner_checked_at' => 'datetime'];
     }
 

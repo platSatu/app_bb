@@ -66,7 +66,7 @@ class GreetController extends Controller
     public function bulk(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'action' => ['required', Rule::in(['queue', 'unqueue', 'exclude', 'include', 'manual'])],
+            'action' => ['required', Rule::in(['queue', 'priority', 'unqueue', 'exclude', 'include', 'manual'])],
             'ids' => ['required', 'array', 'max:500'],
             'ids.*' => ['uuid'],
         ], ['ids.required' => 'Centang dulu prospeknya.']);
@@ -77,6 +77,12 @@ class GreetController extends Controller
                 $result = $this->greeter->queue($ids);
 
                 return $result['queued'].' prospek masuk antrean sapa.'
+                    .($result['skipped'] ? ' '.$result['skipped'].' dilewati (bukan status Baru, sudah pernah disapa, atau "Jangan disapa").' : '');
+            })(),
+            'priority' => (function () use ($ids) {
+                $result = $this->greeter->queue($ids, priority: true);
+
+                return $result['queued'].' kenalan disapa paling dulu (antrean prioritas).'
                     .($result['skipped'] ? ' '.$result['skipped'].' dilewati (bukan status Baru, sudah pernah disapa, atau "Jangan disapa").' : '');
             })(),
             'unqueue' => $this->greeter->unqueue($ids).' prospek dikeluarkan dari antrean.',

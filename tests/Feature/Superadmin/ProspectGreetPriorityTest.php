@@ -1,0 +1,52 @@
+<?php
+
+use App\Models\Prospect;
+use App\Models\SocialInboxSetting;
+use App\Services\Agent\BizbosBrain;
+use App\Services\Agent\ProspectGreeter;
+use Illuminate\Support\Str;
+
+/*
+| Agent 1 · kenalan (prioritas) disapa paling dulu dengan sapaan akrab; arahan obrolan: santai, tawaran paling lambat
+| di balasan ketiga, catat penanggung jawab, diam kalau obrolan ditutup.
+*/
+
+function greetProspect(array $attributes = []): Prospect
+{
+    return tap((new Prospect())->forceFill($attributes + [
+        'source' => 'import', 'external_id' => 'import:'.Str::random(10), 'name' => 'Les Piano Nada', 'segment' => 'Kursus musik',
+        'status' => 'new', 'is_closed' => false, 'score' => 50, 'whatsapp' => '62812'.random_int(10000000, 99999999),
+    ]))->save();
+}
+
+it('kenalan yang ditandai prioritas berada paling atas antrean sapa', function () {
+    $greeter = app(ProspectGreeter::class);
+    $high = greetProspect(['score' => 95]);
+    $known = greetProspect(['score' => 10]);
+
+    $greeter->queue([$high->getKey()]);
+    $result = $greeter->queue([$known->getKey()], priority: true);
+
+    expect($result['queued'])->toBe(1)
+        ->and($known->fresh()->wa_priority)->toBeTrue()
+        ->and($greeter->plan(SocialInboxSetting::current())['queued']->first()->getKey())->toBe($known->getKey());
+});
+
+it('prospek yang sudah di antrean biasa bisa dinaikkan jadi prioritas', function () {
+    $greeter = app(ProspectGreeter::class);
+    $prospect = greetProspect();
+    $greeter->queue([$prospect->getKey()]);
+
+    expect($greeter->queue([$prospect->getKey()], priority: true)['queued'])->toBe(1)
+        ->and($prospect->fresh()->wa_priority)->toBeTrue();
+});
+
+it('arahan obrolan: santai, tawaran resmi, catat penanggung jawab; kenalan tidak ditanya ulang nomornya', function () {
+    $brain = app(BizbosBrain::class);
+    $setting = SocialInboxSetting::current();
+    $stranger = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik']]);
+    $known = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik', 'known' => true]]);
+
+    expect($stranger)->toContain(BizbosBrain::OFFER, BizbosBrain::SILENT, '[PJ:', 'KETIGA', 'pastikan nomor')
+        ->and($known)->toContain('KENALAN')->not->toContain('pastikan nomor');
+});

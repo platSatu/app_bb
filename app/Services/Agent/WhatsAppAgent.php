@@ -88,7 +88,7 @@ class WhatsAppAgent
         }
 
         // Jeda seperti orang membaca lalu mengetik. Pesan beruntun: hanya pesan terakhir yang dijawab (dicek di job).
-        AgentWhatsAppReply::dispatch($chat->getKey(), $message->getKey())->delay(now()->addSeconds(random_int(20, 60)));
+        AgentWhatsAppReply::dispatch($chat->getKey(), $message->getKey())->delay(now()->addSeconds(random_int(5, 15)));
 
         return new BotReply(''); // teks kosong = BotRouter tidak mengirim apa-apa sekarang
     }
@@ -141,12 +141,17 @@ class WhatsAppAgent
             $prospect = $this->prospects->prospectForChat($chat);
             $context = ['channel' => 'WhatsApp', 'kind' => 'dm'] + ($prospect ? ['prospect' => [
                 'name' => $prospect->name, 'category' => $prospect->category, 'city' => $prospect->city, 'segment' => $prospect->segment,
+                'known' => (bool) $prospect->wa_priority,
             ]] : []);
 
             $result = $this->brain->answer($this->history($chat, $message), $context, 1500);
 
             if ($prospect) {
                 $this->updateProspect($prospect, $chat, $result);
+            }
+
+            if ($result['silent']) {
+                return; // obrolan sudah ditutup lawan bicara ("makasih", "ok", 👍): tidak dibalas
             }
 
             if ($result['handoff'] || $result['text'] === null) {
@@ -178,6 +183,12 @@ class WhatsAppAgent
             $changes += ['wa_status' => 'interested', 'status' => 'interested'];
         } elseif (in_array($prospect->wa_status, ['greeted', 'followed'], true)) {
             $changes += ['wa_status' => 'replied'];
+        }
+
+        // Orang yang disebut sebagai penentu (mis. owner): dicatat di catatan, dan jadi nama pemilik kalau masih kosong.
+        if ($result['contact']) {
+            $changes['notes'] = mb_substr(trim(($prospect->notes ? $prospect->notes."\n" : '').'Penanggung jawab (dari chat '.now()->format('d/m').'): '.$result['contact']), 0, 2000);
+            $changes += blank($prospect->owner_name) ? ['owner_name' => mb_substr($result['contact'], 0, 100), 'owner_source' => 'chat'] : [];
         }
 
         $prospect->forceFill($changes)->save();

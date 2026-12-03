@@ -125,10 +125,12 @@ class ProspectGreeter
     /* ------------------------------------------------------------------ Antrean (aksi admin) */
 
     /** Masukkan ke antrean: hanya prospek Baru, belum pernah disapa, dan tidak "Jangan disapa". @return array{queued:int, skipped:int} */
-    public function queue(array $ids): array
+    /** $priority: kenalan yang sudah dikunjungi -> disapa paling dulu, dengan sapaan akrab (bukan "betul ini dengan ...?"). */
+    public function queue(array $ids, bool $priority = false): array
     {
-        $queued = Prospect::whereIn('id', $ids)->where('status', 'new')->where('wa_excluded', false)->whereNull('wa_status')
-            ->update(['wa_status' => 'queued', 'wa_queued_at' => now(), 'wa_note' => null, 'updated_at' => now()]);
+        $queued = Prospect::whereIn('id', $ids)->where('status', 'new')->where('wa_excluded', false)
+            ->where(fn ($q) => $q->whereNull('wa_status')->orWhere(fn ($q) => $q->where('wa_status', 'queued')->when(! $priority, fn ($q) => $q->whereRaw('1 = 0'))))
+            ->update(['wa_status' => 'queued', 'wa_queued_at' => now(), 'wa_priority' => $priority, 'wa_note' => null, 'updated_at' => now()]);
 
         return ['queued' => $queued, 'skipped' => count($ids) - $queued];
     }
@@ -190,7 +192,7 @@ class ProspectGreeter
 
         return [
             'followups' => $this->followupQuery($setting)->limit($remaining)->get(),
-            'queued' => Prospect::where('wa_status', 'queued')->orderByDesc('score')->orderBy('wa_queued_at')->limit(max($remaining, 30))->get(),
+            'queued' => Prospect::where('wa_status', 'queued')->orderByDesc('wa_priority')->orderByDesc('score')->orderBy('wa_queued_at')->limit(max($remaining, 30))->get(),
             'remaining' => $remaining,
         ];
     }
@@ -213,6 +215,11 @@ class ProspectGreeter
     /** @return array{0: ?Prospect, 1: bool} [prospek, sapaan ulang?] */
     private function nextCandidate(SocialInboxSetting $setting): array
     {
+        // Kenalan (prioritas) disapa paling dulu, sebelum sapaan ulang & antrean biasa.
+        if ($known = Prospect::where('wa_status', 'queued')->where('wa_priority', true)->orderBy('wa_queued_at')->first()) {
+            return [$known, false];
+        }
+
         if ($followup = $this->followupQuery($setting)->first()) {
             return [$followup, true];
         }
@@ -317,11 +324,15 @@ class ProspectGreeter
 
         try {
             $text = trim($this->brain->client($setting)->complete(
-                'Tulis SATU pesan WhatsApp pembuka yang sangat singkat (maks 2 kalimat pendek) dalam bahasa Indonesia yang sopan dan natural, '
-                .'seperti orang yang menyapa duluan. Tanpa link, tanpa harga, tanpa promosi, tanpa emoji berlebihan, tanpa tanda kutip. '
-                .($followup
-                    ? 'Ini sapaan ulang karena pesan sebelumnya belum dibalas: minta maaf mengganggu, sebut singkat dari tim bizbos, dan tanyakan apakah benar dengan usaha ini.'
-                    : 'Mulai dengan salam waktu yang diberikan, lalu tanyakan apakah benar ini dengan nama usaha tersebut. Jangan jelaskan produk dulu.')
+                'Tulis SATU pesan WhatsApp pembuka yang sangat singkat (maks 2 kalimat pendek) dalam bahasa Indonesia santai yang ramah, '
+                .'seperti orang yang menyapa duluan, bukan bahasa resmi. Tanpa link, tanpa harga, tanpa emoji berlebihan, tanpa tanda kutip. '
+                .match (true) {
+                    (bool) $prospect->wa_priority => 'Orang ini KENALAN: tim bizbos sudah pernah berkunjung ke usahanya. Mulai dengan salam waktu, sebut dari tim bizbos '
+                        .'yang kemarin berkunjung, dan tanyakan kabar dengan akrab. Jangan tanyakan apakah benar dengan usaha ini.',
+                    $followup => 'Ini sapaan ulang karena pesan sebelumnya belum dibalas. Jangan ulangi pertanyaan "betul ini dengan ...". Sebut singkat dari '
+                        .'bizbos (aplikasi jadwal, absensi & tagihan untuk tempat les), sebut ada '.BizbosBrain::OFFER.', lalu tanya ringan boleh diceritakan singkat atau tidak.',
+                    default => 'Mulai dengan salam waktu yang diberikan, lalu tanyakan apakah benar ini dengan nama usaha tersebut. Jangan jelaskan produk dulu.',
+                }
                 .' Balas hanya isi pesannya.',
                 json_encode(['salam_waktu' => $greeting, 'nama_usaha' => $name, 'kategori' => $prospect->category, 'kota' => $prospect->city], JSON_UNESCAPED_UNICODE),
                 120,
@@ -335,9 +346,11 @@ class ProspectGreeter
             report($e);
         }
 
-        $templates = $followup
-            ? ["Halo Kak, maaf mengganggu ya. Saya dari tim bizbos, betul ini dengan {$name}?", "{$greeting} Kak, maaf mengganggu lagi. Apakah benar ini dengan {$name}?"]
-            : ["{$greeting}, betul ini dengan {$name}?", "{$greeting} Kak, apakah benar ini dengan {$name}?", "{$greeting}, mohon maaf mengganggu, ini benar dengan {$name} ya?"];
+        $templates = match (true) {
+            (bool) $prospect->wa_priority => ["{$greeting} Kak 😊 Ini dari tim bizbos yang kemarin mampir ke {$name}. Apa kabar Kak?"],
+            $followup => ["Halo Kak, maaf ganggu lagi 🙏 Saya dari bizbos, aplikasi jadwal & tagihan untuk tempat les. Lagi ada trial gratis 30 hari, boleh saya ceritain singkat?"],
+            default => ["{$greeting}, betul ini dengan {$name}?", "{$greeting} Kak, apakah benar ini dengan {$name}?", "{$greeting} Kak, ini dengan {$name} ya?"],
+        };
 
         return $templates[array_rand($templates)];
     }
