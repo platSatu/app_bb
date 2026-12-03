@@ -144,6 +144,7 @@ class WhatsAppAgent
             $context = ['channel' => 'WhatsApp', 'kind' => 'dm'] + ($prospect ? ['prospect' => [
                 'name' => $prospect->name, 'category' => $prospect->category, 'city' => $prospect->city, 'segment' => $prospect->segment,
                 'known' => (bool) $prospect->wa_priority,
+                'sent' => WaMessage::where('chat_id', $chat->getKey())->where('from_me', true)->count(),
             ]] : []);
 
             $result = $this->brain->answer($this->history($chat, $message), $context, 1500);
@@ -247,6 +248,7 @@ class WhatsAppAgent
             ->where('sent_at', '<=', $current->sent_at)->latest('sent_at')->limit(self::HISTORY)->get()->reverse();
 
         $turns = [];
+        $opening = [];
 
         foreach ($messages as $item) {
             $role = $item->from_me ? 'assistant' : 'user';
@@ -260,7 +262,15 @@ class WhatsAppAgent
                 $turns[array_key_last($turns)]['content'] .= "\n".$content;
             } elseif ($turns !== [] || $role === 'user') {
                 $turns[] = ['role' => $role, 'content' => $content];
+            } else {
+                $opening[] = $content; // pesan kita sebelum orangnya membalas (mis. sapaan agent)
             }
+        }
+
+        // Percakapan untuk AI harus diawali pesan pengguna, jadi sapaan kita diselipkan sebagai keterangan supaya AI tahu
+        // apa yang sudah ditanyakan (tidak bertanya ulang "betul ini dengan ...?").
+        if ($opening !== [] && $turns !== []) {
+            $turns[0]['content'] = '(Pesan yang sudah kamu kirim sebelumnya: "'.implode(' / ', $opening).'")'."\n".$turns[0]['content'];
         }
 
         while ($turns !== [] && $turns[array_key_last($turns)]['role'] !== 'user') {

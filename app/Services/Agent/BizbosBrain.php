@@ -31,7 +31,10 @@ class BizbosBrain
     private const CONTACT = '/\[PJ:\s*([^\]]{2,120})\]/u';
 
     /** Gaya chat ke prospek: santai seperti orang, bukan bot. */
-    private const CHAT_STYLE = "GAYA: santai & ramah seperti chat biasa (\"Siap Kak\", \"Oke Kak\"), bukan bahasa resmi. 1-2 kalimat saja. "
+    private const CHAT_STYLE = "GAYA: santai & ramah seperti chat biasa (\"Siap Kak\", \"Oke Kak\", \"Wah\"), bukan bahasa resmi. 1-2 kalimat saja. "
+        ."Tanggapi dulu isi pesan mereka (jawab pertanyaannya langsung), baru lanjut. Samakan panjang & nada mereka: dibalas singkat, jawab singkat. "
+        ."Hindari kalimat kaku khas bot: \"Kalau boleh tahu\", \"Baik, Kak\", \"Terima kasih sudah membalas\", \"Mohon maaf mengganggu\", "
+        ."\"Salam kenal\", \"Untuk saat ini\". Jangan mengulang hal yang sudah ditanyakan di obrolan. "
         ."Jangan mengulang terima kasih/maaf di setiap balasan. Kalau pesan terakhir mereka hanya menutup obrolan (makasih, ok, siap, sip, 👍) "
         ."dan tidak ada pertanyaan, jawab persis ".self::SILENT." saja (tidak perlu dibalas).\n";
 
@@ -163,7 +166,9 @@ class BizbosBrain
         return "\n\nKONTEKS: orang ini calon pengguna yang kamu sapa lebih dulu lewat WhatsApp ({$who}). "
             .($known ? "Mereka KENALAN: tim bizbos sudah pernah berkunjung ke usahanya, jadi tidak perlu memastikan nomor; ngobrol akrab.\n" : "Mereka belum tentu kenal bizbos.\n")
             .self::CHAT_STYLE
-            ."ARAH OBROLAN (tujuan akhir: mereka daftar lewat link, atau setuju dihubungi tim bizbos untuk demo singkat):\n"
+            ."ARAH OBROLAN (tujuan akhir: mereka daftar lewat link, atau setuju dihubungi tim bizbos untuk demo singkat). "
+            ."Kamu sudah mengirim ".(int) ($prospect['sent'] ?? 0)." pesan di obrolan ini (sapaan ikut dihitung); target: tawaran sudah "
+            ."tersampaikan paling lambat di pesanmu yang ke-3.\n"
             .($known ? '' : "- Balasan apa pun yang tidak membantah (\"benar\", \"iya\", \"boleh\", \"ada yang bisa dibantu?\") artinya nomornya benar. "
                 ."JANGAN pernah memastikan ulang atau menanyakan maksud jawaban mereka.\n")
             ."- Kalau mereka mengira kamu orang tua/calon murid (tanya kelas, biaya les, jadwal les): luruskan singkat bahwa kamu dari tim bizbos, bukan calon murid.\n"
