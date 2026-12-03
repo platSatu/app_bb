@@ -23,6 +23,9 @@ class InstagramLookup
     /** Path instagram.com yang bukan akun. */
     private const RESERVED = ['p', 'reel', 'reels', 'tv', 'stories', 'explore', 'accounts', 'about', 'developer', 'legal', 'direct', 'share', 'sharer', 'web', 'tags'];
 
+    /** Penanda "Meta menolak izin Business Discovery" (lihat profile()). */
+    private const DENIED = 'prospect:ig-denied';
+
     private int $calls = 0;
 
     /** Handle pertama di HTML (tautan instagram.com/handle), tanpa "@", huruf kecil. */
@@ -85,7 +88,8 @@ class InstagramLookup
     {
         $account = SocialAccount::connected()->where('platform', 'instagram')->first();
 
-        if (! $account || ! preg_match('/^[a-z0-9._]{1,30}$/', $handle)) {
+        // Meta menolak izin (#10, mis. app belum Advanced Access): berhenti memanggil sampai besok, cek ulang otomatis.
+        if (! $account || ! preg_match('/^[a-z0-9._]{1,30}$/', $handle) || Cache::has(self::DENIED)) {
             return null;
         }
 
@@ -101,6 +105,10 @@ class InstagramLookup
                     ->get($account->external_id, ['fields' => "business_discovery.username({$handle}){followers_count,media_count,biography,name,website}"], $account->access_token, 15);
             } catch (Throwable $e) {
                 Log::info('[PROSPECT-AGENT] Business Discovery gagal', ['handle' => $handle, 'message' => $e->getMessage()]);
+
+                if (str_contains($e->getMessage(), '(#10)')) {
+                    Cache::put(self::DENIED, true, now()->addDay());
+                }
 
                 return null;
             }
