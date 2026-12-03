@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -100,9 +101,14 @@ class Prospect extends Model
      */
     public static function followToday(int $limit = 5): Collection
     {
-        return static::whereNotNull('instagram')->whereNull('instagram_followed_at')->where('is_closed', false)
-            ->whereIn('status', ['new', 'contacted'])
-            ->orderByDesc('score')->orderByDesc('instagram_followers')->limit($limit)->get();
+        return static::toFollow()->orderByDesc('score')->orderByDesc('instagram_followers')->limit($limit)->get();
+    }
+
+    /** Antrean follow Instagram: punya akun IG, belum ditandai sudah di-follow, masih Baru/Dihubungi. */
+    public function scopeToFollow(Builder $query): Builder
+    {
+        return $query->whereNotNull('instagram')->whereNull('instagram_followed_at')->where('is_closed', false)
+            ->whereIn('status', ['new', 'contacted']);
     }
 
     /**

@@ -314,9 +314,9 @@
             {{-- Follow manual di Instagram (API Meta tidak mengizinkan follow otomatis). Maks 5 per hari supaya akun aman. --}}
             @if ($follow->isNotEmpty())
                 <div class="border rounded p-3 mb-3 bg-light">
-                    <div class="fw-semibold mb-1"><i class="ri-instagram-line"></i> Follow hari ini</div>
-                    <div class="small text-muted mb-2">Buka akunnya, follow, lalu like 1–2 postingan terbaru. Klik "Sudah" supaya keluar dari daftar. Cukup 5 akun per hari.</div>
-                    <div class="d-flex flex-wrap gap-2">
+                    <div class="fw-semibold mb-1"><i class="ri-instagram-line"></i> Antrean follow Instagram <span class="badge bg-secondary ms-1">{{ number_format($followTotal, 0, ',', '.') }} akun</span></div>
+                    <div class="small text-muted mb-2">Buka akunnya, follow, lalu like 1–2 postingan terbaru. Klik "Sudah" supaya keluar dari antrean. Yang belum sempat tetap di sini; kerjakan 5–10 akun per hari dari yang paling atas supaya akun aman.</div>
+                    <div class="d-flex flex-wrap gap-2 overflow-auto pe-1" style="max-height: 220px;">
                         @foreach ($follow as $item)
                             <div class="d-flex align-items-center gap-2 border rounded bg-white px-2 py-1">
                                 <a href="https://www.instagram.com/{{ $item->instagram }}/" target="_blank" rel="noopener nofollow" class="small fw-semibold">{{ '@'.$item->instagram }}</a>

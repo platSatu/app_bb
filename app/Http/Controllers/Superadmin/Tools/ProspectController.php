@@ -41,7 +41,9 @@ class ProspectController extends Controller
             'cities' => Prospect::query()->whereNotNull('city')->distinct()->orderBy('city')->pluck('city'),
             // [segmen => jumlah prospek]: untuk filter & hapus per segmen.
             'segments' => Prospect::query()->whereNotNull('segment')->selectRaw('segment, COUNT(*) AS total')->groupBy('segment')->orderBy('segment')->pluck('total', 'segment'),
-            'follow' => Prospect::followToday(),
+            // Antrean menumpuk kalau belum sempat dikerjakan; kotak bisa di-scroll (100 teratas).
+            'follow' => Prospect::followToday(100),
+            'followTotal' => Prospect::toFollow()->count(),
         ]);
     }
 
