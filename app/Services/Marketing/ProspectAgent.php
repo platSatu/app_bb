@@ -457,7 +457,14 @@ class ProspectAgent
 
                 $port = (int) ($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
                 $response = Http::timeout(6)->connectTimeout(4)
-                    ->withOptions(['allow_redirects' => false, 'stream' => true, 'curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$ip}"]]])
+                    // Tanpa 'stream': Guzzle memakai handler stream (bukan cURL) yang butuh allow_url_fopen & mengabaikan
+                    // CURLOPT_RESOLVE. Ukuran dibatasi lewat progress (unduhan dihentikan kalau kebesaran).
+                    ->withOptions(['allow_redirects' => false, 'curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$ip}"]],
+                        'progress' => function ($total, $downloaded) {
+                            if ($downloaded > self::MAX_PAGE_BYTES * 4) {
+                                throw new RuntimeException('Halaman terlalu besar');
+                            }
+                        }])
                     ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; bizbos-prospect-agent/1.0; +'.config('app.url').')'])
                     ->get($url);
 
@@ -476,17 +483,10 @@ class ProspectAgent
                 return '';
             }
 
-            $body = $response->toPsrResponse()->getBody();
-            $html = '';
+            return substr($response->body(), 0, self::MAX_PAGE_BYTES);
+        } catch (Throwable $e) {
+            Log::info('[PROSPECT-AGENT] Website gagal dibuka', ['url' => $url, 'message' => mb_substr($e->getMessage(), 0, 200)]);
 
-            while (! $body->eof() && strlen($html) < self::MAX_PAGE_BYTES) {
-                $html .= $body->read(self::MAX_PAGE_BYTES - strlen($html));
-            }
-
-            $body->close();
-
-            return $html;
-        } catch (Throwable) {
             return '';
         }
     }
