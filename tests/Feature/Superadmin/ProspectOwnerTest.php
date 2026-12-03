@@ -83,3 +83,14 @@ it('menebak akun IG dari nama usaha dan hanya menerima yang kotanya cocok', func
     expect($lookup->guess('Sekolah Musik Y2K', 'Bekasi Kota', null))->toBe('sekolah_musik_y2k')
         ->and($lookup->guess('Sekolah Musik Y2K', 'Bandung', null))->toBeNull();
 });
+
+it('website yang berupa link Instagram langsung dipakai sebagai akun IG, tanpa membuka instagram.com', function () {
+    ownerIgConnected('English course di Jakarta Utara');
+    $prospect = ownerProspect(['website' => 'https://www.instagram.com/elevate.advancedenglish/', 'city' => 'Jakarta Utara']);
+
+    app(ProspectAgent::class)->findOwners();
+
+    expect($prospect->fresh()->instagram)->toBe('elevate.advancedenglish')
+        ->and($prospect->fresh()->instagram_followers)->toBe(300);
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'instagram.com'));
+});

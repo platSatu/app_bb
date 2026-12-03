@@ -31,7 +31,7 @@ class ProspectAgent
     private const MAX_TASKS = 6;
 
     /** Prospek lama (punya website/IG) yang dicari pemiliknya per putaran. */
-    private const OWNER_BACKFILL = 20;
+    private const OWNER_BACKFILL = 30;
 
     private const MAX_DRAFTS = 30;
 
@@ -345,20 +345,14 @@ class ProspectAgent
     {
         $html = $place['website'] ? $this->fetchPage($place['website']) : '';
 
-        if ($html !== '') {
-            preg_match_all('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $html, $emails);
-            $email = collect($emails[0])->map(fn ($e) => strtolower($e))
-                ->first(fn ($e) => filter_var($e, FILTER_VALIDATE_EMAIL) && ! preg_match('/\.(png|jpe?g|gif|webp|svg)$|example\.|sentry|wixpress|@domain\./', $e));
+        [$email, $whatsapp] = self::contacts($html);
 
-            if ($email) {
-                $place['email'] = mb_substr($email, 0, 150);
-                $place['score'] = min(100, $place['score'] + 10);
-            }
-
-            if (empty($place['whatsapp']) && preg_match('#(?:wa\.me/|api\.whatsapp\.com/send\?phone=)(62\d{8,13})#', $html, $wa)) {
-                $place['whatsapp'] = $wa[1];
-            }
+        if ($email) {
+            $place['email'] = $email;
+            $place['score'] = min(100, $place['score'] + 10);
         }
+
+        $place['whatsapp'] = ($place['whatsapp'] ?? null) ?: $whatsapp;
 
         $found = $this->owner($html, $place['website'] ?? null, $place['name'], null, $place['city'] ?? null);
         $place = array_merge($place, array_filter($found, fn ($v) => $v !== null)) + ['email' => null];
@@ -372,6 +366,16 @@ class ProspectAgent
         return $place;
     }
 
+    /** Email & nomor WA bisnis yang tercantum di halaman (email gambar/contoh dilewati). @return array{0: ?string, 1: ?string} */
+    private static function contacts(string $html): array
+    {
+        preg_match_all('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $html, $emails);
+        $email = collect($emails[0])->map(fn ($e) => strtolower($e))
+            ->first(fn ($e) => filter_var($e, FILTER_VALIDATE_EMAIL) && ! preg_match('/\.(png|jpe?g|gif|webp|svg)$|example\.|sentry|wixpress|@domain\./', $e));
+
+        return [$email ? mb_substr($email, 0, 150) : null, preg_match('#(?:wa\.me/|api\.whatsapp\.com/send\?phone=)(62\d{8,13})#', $html, $wa) ? $wa[1] : null];
+    }
+
     /**
      * Pemilik & akun IG untuk prospek lama yang belum pernah dicari (IG ditebak dari nama kalau tidak ada). Hanya mengisi kolom yang masih
      * kosong, jadi isian manual tidak tertimpa. Tiap prospek dicek sekali (owner_checked_at).
@@ -381,9 +385,11 @@ class ProspectAgent
         Prospect::whereNull('owner_checked_at')->where('is_closed', false)->whereIn('status', ['new', 'contacted'])
             ->orderByDesc('score')->limit(self::OWNER_BACKFILL)->get()
             ->each(function (Prospect $prospect) {
-                $found = $this->owner($prospect->website ? $this->fetchPage($prospect->website) : '', $prospect->website, $prospect->name, $prospect->instagram, $prospect->city);
-                $found['email'] = $found['bio_email'];
-                $blank = array_filter(['instagram', 'instagram_followers', 'email', 'owner_name', 'owner_instagram'], fn ($key) => blank($prospect->{$key}) && $found[$key] !== null);
+                $html = $prospect->website ? $this->fetchPage($prospect->website) : '';
+                [$email, $whatsapp] = self::contacts($html);
+                $found = $this->owner($html, $prospect->website, $prospect->name, $prospect->instagram, $prospect->city) + ['whatsapp' => $whatsapp];
+                $found['email'] = $email ?: $found['bio_email'];
+                $blank = array_filter(['instagram', 'instagram_followers', 'email', 'whatsapp', 'owner_name', 'owner_instagram'], fn ($key) => blank($prospect->{$key}) && $found[$key] !== null);
 
                 $prospect->forceFill(array_intersect_key($found, array_flip([...$blank, 'owner_checked_at']))
                     + (array_intersect($blank, ['owner_name', 'owner_instagram']) ? ['owner_source' => $found['owner_source']] : []))->save();
@@ -410,7 +416,8 @@ class ProspectAgent
         }
 
         $source = $name || $ownerIg ? 'website' : null;
-        $instagram = $instagram ?: InstagramLookup::handle($html) ?: $this->instagram->guess($business, $city, $website);
+        // Website-nya sendiri link Instagram (sering di Google Maps), lalu link IG di halaman, lalu tebakan dari nama.
+        $instagram = $instagram ?: InstagramLookup::handle((string) $website) ?: InstagramLookup::handle($html) ?: $this->instagram->guess($business, $city, $website);
         $ig = $instagram ? $this->instagram->profile($instagram) : null;
 
         if ($ig && ! $name && ! $ownerIg) {
@@ -427,26 +434,43 @@ class ProspectAgent
     }
 
     /**
-     * Halaman publik saja: http/https, IP tujuan dicek lalu dikunci (bukan jaringan internal), tanpa redirect,
-     * batas waktu 6 detik, hanya HTML, maks MAX_PAGE_BYTES. Gagal = string kosong.
+     * Halaman publik saja: http/https, IP tujuan dicek lalu dikunci (bukan jaringan internal), redirect maks 3 (tiap
+     * lompatan dicek ulang), tidak membuka situs media sosial (aturan mereka melarang bot), batas waktu 6 detik, hanya HTML, maks MAX_PAGE_BYTES. Gagal = string kosong.
      */
     private function fetchPage(string $url): string
     {
         try {
-            $parts = parse_url($url);
-            $scheme = strtolower($parts['scheme'] ?? '');
-            $host = $parts['host'] ?? '';
-            $ip = $host !== '' ? gethostbyname($host) : '';
+            // Redirect diikuti manual (maks 3), tiap lompatan dicek ulang alamatnya: http -> https, tanpa www -> www, dst.
+            for ($hop = 0; $hop <= 3; $hop++) {
+                $parts = parse_url($url);
+                $scheme = strtolower($parts['scheme'] ?? '');
+                $host = $parts['host'] ?? '';
+                $ip = $host !== '' ? gethostbyname($host) : '';
 
-            if (! in_array($scheme, ['http', 'https'], true) || ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                return '';
+                if (preg_match('/(^|\.)(instagram|facebook|fb|tiktok|wa|whatsapp|youtube)\.(com|me)$/i', $host)) {
+                    return '';
+                }
+
+                if (! in_array($scheme, ['http', 'https'], true) || ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                    return '';
+                }
+
+                $port = (int) ($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
+                $response = Http::timeout(6)->connectTimeout(4)
+                    ->withOptions(['allow_redirects' => false, 'stream' => true, 'curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$ip}"]]])
+                    ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; bizbos-prospect-agent/1.0; +'.config('app.url').')'])
+                    ->get($url);
+
+                if (! $response->redirect() || ! ($location = $response->header('Location'))) {
+                    break;
+                }
+
+                $url = match (true) {
+                    (bool) preg_match('#^https?://#i', $location) => $location,
+                    str_starts_with($location, '//') => $scheme.':'.$location,
+                    default => $scheme.'://'.$host.($parts['port'] ?? null ? ':'.$parts['port'] : '').'/'.ltrim($location, '/'),
+                };
             }
-
-            $port = (int) ($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
-            $response = Http::timeout(6)->connectTimeout(4)
-                ->withOptions(['allow_redirects' => false, 'stream' => true, 'curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$ip}"]]])
-                ->withHeaders(['User-Agent' => 'bizbos-prospect-agent/1.0 (+'.config('app.url').')'])
-                ->get($url);
 
             if (! $response->successful() || ! str_contains(strtolower($response->header('Content-Type')), 'html')) {
                 return '';
