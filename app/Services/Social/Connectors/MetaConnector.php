@@ -24,6 +24,8 @@ class MetaConnector implements SocialConnector
         // Tools › Inbox: DM & komentar.
         'pages_manage_metadata', 'pages_messaging', 'pages_read_user_content', 'pages_manage_engagement',
         'instagram_manage_messages', 'instagram_manage_comments',
+        // Agent Prospek: Business Discovery (data publik akun IG bisnis lain). Wajib kalau akses Page lewat Business Manager.
+        'ads_read',
     ];
 
     public function authorizeUrl(SocialApp $app, string $state): string
