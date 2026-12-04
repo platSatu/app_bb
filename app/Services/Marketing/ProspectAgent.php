@@ -2,10 +2,10 @@
 
 namespace App\Services\Marketing;
 
+use App\Models\AiProvider;
 use App\Models\EmailBlast;
 use App\Models\Prospect;
 use App\Models\ProspectAgentSetting;
-use App\Services\Agent\BizbosBrain;
 use App\Services\Ai\AiClient;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -56,23 +56,12 @@ class ProspectAgent
     private const AI_PARTNER = 'Segmen ini calon MITRA, bukan calon pengguna: relevant=true kalau usahanya memang sesuai segmen. Skor tinggi '
         .'kalau pelanggannya kemungkinan banyak pemilik tempat les/kursus atau guru musik, dan mudah dihubungi.';
 
-    public function __construct(
-        private readonly GooglePlacesClient $places,
-        private readonly InstagramLookup $instagram,
-        private readonly BizbosBrain $brain,
-    ) {}
+    public function __construct(private readonly GooglePlacesClient $places, private readonly InstagramLookup $instagram) {}
 
-    /**
-     * AI yang sama dengan Agent 1 (penyedia & model di pengaturan Agent 1; belum dipilih = AI aktif), supaya Agent 3
-     * tidak ikut berhenti saat AI aktif kehabisan token. Null kalau tidak ada AI sama sekali (pakai aturan).
-     */
+    /** AI aktif di Settings › AI (bukan AI Agent 1). Null kalau belum ada penyedia: penilaian pakai aturan. */
     private function ai(): ?AiClient
     {
-        try {
-            return $this->brain->client();
-        } catch (RuntimeException) {
-            return null;
-        }
+        return AiProvider::active() ? AiClient::make() : null;
     }
 
     /** @return int jumlah prospek baru yang disimpan (0 kalau belum waktunya / nonaktif). */
@@ -214,7 +203,7 @@ class ProspectAgent
     public function suggestTemplates(ProspectAgentSetting $setting): int
     {
         $names = collect($setting->segments ?? [])->pluck('name')->all();
-        $answer = ($this->ai() ?? throw new RuntimeException('Pilih penyedia AI di pengaturan Agent 1 dulu.'))->complete(self::AI_SYSTEM.' Sekarang tugasmu BUKAN menilai: tulis template email perkenalan '
+        $answer = ($this->ai() ?? throw new RuntimeException('Belum ada penyedia AI aktif di Settings › AI.'))->complete(self::AI_SYSTEM.' Sekarang tugasmu BUKAN menilai: tulis template email perkenalan '
             .'(maks 120 kata, sopan, tanpa harga/diskon, tanpa kalimat berhenti berlangganan) untuk tiap segmen. Boleh pakai {nama} '
             .'(nama usaha) dan {kota}. Baris pertama judul singkat diawali "# ", lalu sapaan & isi, lalu satu baris '
             .'"[tombol: Coba bizbos gratis | https://app.bizbos.id]", lalu ajakan demo online 15 menit gratis dan tanda tangan "Tim bizbos". '
