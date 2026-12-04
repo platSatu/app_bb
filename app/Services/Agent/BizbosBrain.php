@@ -165,10 +165,15 @@ class BizbosBrain
         }
 
         $known = ! empty($prospect['known']);
+        $welcome = ! empty($prospect['welcome'])
+            ? "Pesan terakhir mereka adalah SAMBUTAN OTOMATIS dari sistem mereka (mengundang menyampaikan maksud). Jangan bertanya ulang "
+                ."\"betul ini dengan...\"; langsung sampaikan maksud: dari tim bizbos + satu manfaat + tawaran singkat, dalam 2 kalimat.\n"
+            : '';
 
         return "\n\nKONTEKS: orang ini calon pengguna yang kamu sapa lebih dulu lewat WhatsApp ({$who}). "
             .($known ? "Mereka KENALAN: tim bizbos sudah pernah berkunjung ke usahanya, jadi tidak perlu memastikan nomor; ngobrol akrab.\n" : "Mereka belum tentu kenal bizbos.\n")
             .self::CHAT_STYLE
+            .$welcome
             ."ARAH OBROLAN (tujuan akhir: mereka daftar lewat link, atau setuju dihubungi tim bizbos untuk demo singkat). "
             ."Kamu sudah mengirim ".(int) ($prospect['sent'] ?? 0)." pesan di obrolan ini (sapaan ikut dihitung); target: tawaran sudah "
             ."tersampaikan paling lambat di pesanmu yang ke-3.\n"

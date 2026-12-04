@@ -433,8 +433,10 @@ class ProspectGreeter
                 continue;
             }
 
+            // Balasan otomatis (menu, formulir) bukan balasan orang: prospek tetap dianggap belum membalas, jadi tetap dapat sapa ulang.
             $reply = WaMessage::whereIn('chat_id', $candidates)->where('from_me', false)
-                ->where('sent_at', '>=', $prospect->wa_greeted_at ?? now()->subYear())->latest('sent_at')->first();
+                ->where('sent_at', '>=', $prospect->wa_greeted_at ?? now()->subYear())->latest('sent_at')->limit(10)->get()
+                ->first(fn (WaMessage $item) => ! WhatsAppAgent::looksAutomated((string) $item->body) || WhatsAppAgent::looksWelcome((string) $item->body));
 
             if (! $reply) {
                 if (! $prospect->wa_chat_id) {

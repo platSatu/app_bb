@@ -58,3 +58,11 @@ it('formulir otomatis dari bot tempat les tidak dijawab agent', function () {
         ->and(App\Services\Agent\WhatsAppAgent::looksAutomated("Nama Orang Tua :\nNama Anak :\nAsal Sekolah :\nKelas :"))->toBeTrue()
         ->and(App\Services\Agent\WhatsAppAgent::looksAutomated('Iya betul kak, ini Bimbel Monggo. Ada apa ya?'))->toBeFalse();
 });
+
+it('sambutan otomatis "ada yang bisa kami bantu" dijawab, menu & formulir tidak', function () {
+    $agent = App\Services\Agent\WhatsAppAgent::class;
+
+    expect($agent::looksWelcome('Terima kasih telah menghubungi Bimbel Smart Learning Jatiluhur. Silakan beri tahu apa yang dapat kami bantu.'))->toBeTrue()
+        ->and($agent::looksWelcome("Terima kasih telah menghubungi kami. Ketik angka:\n1. Info\n2. Biaya\n3. Admin"))->toBeFalse()
+        ->and($agent::looksWelcome("Terima kasih telah menghubungi kami, mohon mengisi:\nNama :\nKelas :\nAlamat :"))->toBeFalse();
+});

@@ -50,7 +50,18 @@ class WhatsAppAgent
     }
 
     /** Pesan yang jelas dikirim bot/auto reply milik lawan bicara, bukan diketik orangnya. */
-    public static function looksAutomated(string $text): bool
+    /** Sambutan otomatis yang mengundang menyampaikan maksud (bukan menu angka / formulir / di luar jam kerja). */
+    public static function looksWelcome(string $text): bool
+    {
+        $lower = mb_strtolower($text);
+
+        return preg_match('/(terima\s*kasih|terimakasih|makasih)\s+(telah|sudah)\s+menghubungi|ada\s+yang\s+(bisa|dapat)\s+(kami\s+)?(bantu|dibantu)|apa\s+yang\s+(bisa|dapat)\s+kami\s+bantu/u', $lower) === 1
+            && preg_match('/(ketik|balas|pilih)\s+(angka|nomor|menu)|di\s*luar\s+jam|mengisi|isi\s+data|format/u', $lower) !== 1
+            && preg_match_all('/(^|\n)\s*\d{1,2}[.)]\s+\S/u', $text) < 3
+            && preg_match_all('/(^|\n)[^\n:]{2,40}:\s*(?=\n|$)/u', $text) < 3;
+    }
+
+        public static function looksAutomated(string $text): bool
     {
         $text = mb_strtolower($text);
 
@@ -126,7 +137,13 @@ class WhatsAppAgent
 
             // Balasan otomatis/menu dari bot milik lawan bicara (mis. "pesan otomatis", "pilih 1/2/3"): jangan dijawab
             // dan jangan diserahkan ke admin. Agent menunggu orangnya membalas sendiri (hemat & tidak canggung).
-            if (self::looksAutomated((string) $message->body)) {
+            // Kecuali sambutan otomatis ("terima kasih telah menghubungi…, ada yang bisa kami bantu?") untuk prospek yang kita sapa:
+            // itu undangan menyampaikan maksud, jadi agent langsung memperkenalkan diri seperti orang biasa.
+            $prospect = $this->prospects->prospectForChat($chat);
+            $automated = self::looksAutomated((string) $message->body);
+            $welcome = $automated && $prospect && self::looksWelcome((string) $message->body);
+
+            if ($automated && ! $welcome) {
                 return;
             }
 
@@ -143,11 +160,11 @@ class WhatsAppAgent
             }
 
             // Prospek yang disapa agent: obrolan diarahkan sampai mau mencoba bizbos (lihat BizbosBrain::prospectRules).
-            $prospect = $this->prospects->prospectForChat($chat);
             $context = ['channel' => 'WhatsApp', 'kind' => 'dm'] + ($prospect ? ['prospect' => [
                 'name' => $prospect->name, 'category' => $prospect->category, 'city' => $prospect->city, 'segment' => $prospect->segment,
                 'known' => (bool) $prospect->wa_priority,
                 'sent' => WaMessage::where('chat_id', $chat->getKey())->where('from_me', true)->count(),
+                'welcome' => $welcome,
             ]] : []);
 
             $result = $this->brain->answer($this->history($chat, $message, (bool) $prospect), $context, 1500);
