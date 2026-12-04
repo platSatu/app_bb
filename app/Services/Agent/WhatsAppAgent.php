@@ -27,6 +27,9 @@ use Throwable;
  */
 class WhatsAppAgent
 {
+    /** Jeda (jam) yang memisahkan sesi obrolan di chat biasa. */
+    private const SESSION_GAP_HOURS = 6;
+
     private const HISTORY = 14;
 
     private const HANDOFF_MINUTES = 180;
@@ -147,7 +150,7 @@ class WhatsAppAgent
                 'sent' => WaMessage::where('chat_id', $chat->getKey())->where('from_me', true)->count(),
             ]] : []);
 
-            $result = $this->brain->answer($this->history($chat, $message), $context, 1500);
+            $result = $this->brain->answer($this->history($chat, $message, (bool) $prospect), $context, 1500);
 
             if ($prospect) {
                 $this->updateProspect($prospect, $chat, $result);
@@ -242,13 +245,28 @@ class WhatsAppAgent
     }
 
     /** @return list<array{role: 'user'|'assistant', content: string}> berselang-seling, diawali & diakhiri pelanggan. */
-    private function history(WaChat $chat, WaMessage $current): array
+    /**
+     * $wholeThread: obrolan prospek dibaca utuh (balasannya bisa baru besok). Chat biasa hanya sesi terakhir: pesan
+     * sebelum jeda > SESSION_GAP_HOURS dibuang, supaya topik lama yang tak berhubungan tidak ikut dijawab.
+     */
+    private function history(WaChat $chat, WaMessage $current, bool $wholeThread = false): array
     {
         $messages = WaMessage::where('chat_id', $chat->getKey())->where('type', 'text')->whereNotNull('body')
             ->where('sent_at', '<=', $current->sent_at)->latest('sent_at')->limit(self::HISTORY)->get()->reverse();
 
         $turns = [];
         $opening = [];
+
+        if (! $wholeThread) {
+            $last = null;
+
+            $messages = $messages->values()->reverse()->takeWhile(function (WaMessage $item) use (&$last) {
+                $keep = $last === null || $item->sent_at->diffInHours($last, true) <= self::SESSION_GAP_HOURS;
+                $last = $item->sent_at;
+
+                return $keep;
+            })->reverse();
+        }
 
         foreach ($messages as $item) {
             $role = $item->from_me ? 'assistant' : 'user';

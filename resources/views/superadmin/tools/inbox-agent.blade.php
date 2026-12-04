@@ -104,7 +104,7 @@
                                 <ul class="small text-muted mt-2 mb-0 ps-3">
                                     <li>Hanya nomor di branch milik superadmin. Nomor WhatsApp customer tidak terpengaruh.</li>
                                     <li>Matikan Chatbot Flow, Auto Reply, dan AI Bot di nomor ini, karena mereka menjawab lebih dulu dari agent.</li>
-                                    <li>Agent membalas dengan jeda 20–60 detik, menandai dibaca, dan diam 12 jam di chat yang baru dibalas admin sendiri.</li>
+                                    <li>Agent membalas dengan jeda 5–15 detik, menandai dibaca, dan diam 12 jam di chat yang baru dibalas admin sendiri.</li>
                                     <li>Uji dulu dari HP Anda sendiri sebelum dibiarkan berjalan.</li>
                                 </ul>
                             </div>
