@@ -103,6 +103,30 @@ class ProspectAgentSetting extends Model
         return str_starts_with(mb_strtolower(trim((string) $segment)), mb_strtolower(self::PARTNER_PREFIX));
     }
 
+    /** Nama yang pasti bukan tempat kursus: lembaga formal, kampus, rumah ibadah, kegiatan keagamaan. */
+    private const NOT_COURSE_NAME = '/\\b(prodi|jurusan|fakultas|universitas|sekolah tinggi|stkip|stikmi|politeknik|institut|smk|smp|sma|sd|mi|mts|madrasah|paud|bkb|tk|majlis|majelis|masjid|mushola|gereja|pesantren|pondok pesantren|tausiyah)\\b/iu';
+
+    /** Usaha lain (toko, studio, rental, servis, media, travel); lolos kalau nama/kategori jelas menyebut kursus/les. */
+    private const NOT_COURSE_TYPE = '/toko|store|\\bshop\\b|studio|rental|recording|rekaman|servis|service center|repair|\\bmedia\\b|travel|percetakan|event organi[sz]er|wedding|manufactur|pabrik|distributor|supplier|\\baudio\\b/iu';
+
+    private const COURSE_WORDS = '/kursus|\\bles\\b|bimbel|bimbingan belajar|course|tutor|privat|sekolah musik|music school|academy|akademi|learning|language|english|inggris|mandarin|calistung|sempoa|purwacaraka|yamaha music/iu';
+
+    /**
+     * Agent 3 hanya menyimpan tempat kursus (bahasa, musik, bimbel): toko alat musik, studio musik, kampus, sekolah formal,
+     * dan kegiatan keagamaan dibuang, dengan atau tanpa penilaian AI.
+     */
+    public static function notCourse(?string $name, ?string $category = null): bool
+    {
+        $name = (string) $name;
+        $text = $name.' '.$category;
+
+        if (preg_match(self::NOT_COURSE_NAME, $name) === 1 && preg_match('/kursus|\\bles\\b|bimbel|bimbingan belajar/iu', $name) !== 1) {
+            return true;
+        }
+
+        return preg_match(self::NOT_COURSE_TYPE, $text) === 1 && preg_match(self::COURSE_WORDS, $text) !== 1;
+    }
+
     /** Batasi query prospek ke tempat kursus saja (segmen Mitra dikeluarkan). */
     public static function onlyCourses($query)
     {

@@ -44,3 +44,23 @@ it('Agent 1 tidak lagi memakai naskah ajakan mitra', function () {
 
     expect($prompt)->not->toContain('calon MITRA', '@bizbos.id');
 });
+
+it('Agent 3 hanya menyimpan tempat kursus: toko, studio, kampus, sekolah formal & kegiatan keagamaan dibuang', function (string $name, ?string $category, bool $dropped) {
+    expect(ProspectAgentSetting::notCourse($name, $category))->toBe($dropped);
+})->with([
+    ['Toko Musik Nada', 'Musical instrument store', true],
+    ['Pro Musik Studio', 'Recording studio', true],
+    ['AlbumBaru.Com | Info Musik Terbaru', 'Media company', true],
+    ['Digital Musik Audio Manufacturing Indonesia', 'Manufacturer', true],
+    ['Prodi Pendidikan Bahasa Inggris FKIP Unismuh Makassar', 'College university', true],
+    ['SMK IPTEK Jakarta', 'Tutoring service', true],
+    ["Majlis ta'lim maslakul iman", 'Tutoring service', true],
+    ['Studio Mandarin', 'Tutoring service', false],
+    ['Les matematika SD SMP SMA', 'Tutoring service', false],
+    ['Lembaga Bimbingan Belajar Nurul Fikri', 'College university', false],
+    ['Yamaha Music School', 'Music school', false],
+    ['Purwacaraka Tomang', 'Campus building', false],
+    ['Purwacaraka Music Studio', 'Music venue', false],
+    ['Studio Musik Staircaze', 'Music production', true],
+    ['Nuansa Musik', 'Musical instrument store', true],
+]);
