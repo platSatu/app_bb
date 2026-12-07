@@ -5,8 +5,8 @@ use App\Models\SocialInboxSetting;
 use App\Services\Agent\BizbosBrain;
 
 /*
-| Agent 3 & Agent 1 · calon MITRA: segmen bernama "Mitra ..." dicari dalam satu giliran bersama (calon pelanggan tetap
-| mayoritas), punya template email sendiri, dan Agent 1 mengajak kerja sama referral, bukan menawarkan bizbos.
+| Agent 3 & Agent 1 · fokus tempat kursus: segmen bernama "Mitra ..." tidak dicari dan tidak disapa lagi (prospek lama
+| tetap tersimpan, template email mitra tetap ada untuk data lama).
 */
 
 it('mengenali segmen mitra dari awalan namanya', function () {
@@ -16,21 +16,19 @@ it('mengenali segmen mitra dari awalan namanya', function () {
         ->and(ProspectAgentSetting::isPartner(null))->toBeFalse();
 });
 
-it('semua segmen mitra berbagi satu giliran pencarian', function () {
+it('segmen mitra tidak dicari lagi: fokus tempat kursus', function () {
     $setting = ProspectAgentSetting::current();
     $setting->forceFill(['cities' => ['Jakarta Selatan'], 'segments' => [
         ['name' => 'Kursus musik', 'keywords' => ['les piano', 'les gitar']],
-        ['name' => 'Bimbel', 'keywords' => ['bimbel', 'bimbingan belajar']],
-        ['name' => 'Kursus bahasa', 'keywords' => ['kursus inggris', 'kursus mandarin']],
+        ['name' => 'Bimbel', 'keywords' => ['bimbel']],
         ['name' => 'Mitra Toko alat musik', 'keywords' => ['toko alat musik', 'toko piano']],
-        ['name' => 'Mitra Studio musik', 'keywords' => ['studio musik', 'rental studio band']],
+        ['name' => 'Mitra Studio musik', 'keywords' => ['studio musik']],
     ]])->save();
 
-    $first = collect($setting->fresh()->tasks())->take(8)->pluck('segment');
+    $segments = collect($setting->fresh()->tasks())->pluck('segment')->unique()->sort()->values()->all();
 
-    expect($first->filter(fn ($s) => ProspectAgentSetting::isPartner($s))->count())->toBe(2)
-        ->and($first->take(4)->filter(fn ($s) => ProspectAgentSetting::isPartner($s))->values()->all())->toBe(['Mitra Toko alat musik'])
-        ->and($first->slice(4, 4)->filter(fn ($s) => ProspectAgentSetting::isPartner($s))->values()->all())->toBe(['Mitra Studio musik']);
+    expect($segments)->toBe(['Bimbel', 'Kursus musik'])
+        ->and(collect(ProspectAgentSetting::DEFAULT_SEGMENTS)->pluck('name')->filter(fn ($n) => ProspectAgentSetting::isPartner($n))->all())->toBe([]);
 });
 
 it('segmen mitra tanpa template memakai template ajakan kerja sama', function () {
@@ -41,12 +39,8 @@ it('segmen mitra tanpa template memakai template ajakan kerja sama', function ()
         ->and(ProspectAgentSetting::DEFAULT_PARTNER_TEMPLATE['body'])->toContain(ProspectAgentSetting::PARTNER_COMMISSION.'%');
 });
 
-it('Agent 1 mengajak kerja sama referral ke calon mitra, menawarkan bizbos ke calon pelanggan', function () {
-    $brain = app(BizbosBrain::class);
-    $setting = SocialInboxSetting::current();
-    $partner = $brain->dynamic($setting, ['prospect' => ['name' => 'Toko Musik Nada', 'segment' => 'Mitra Studio musik']]);
-    $customer = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik']]);
+it('Agent 1 tidak lagi memakai naskah ajakan mitra', function () {
+    $prompt = app(BizbosBrain::class)->dynamic(SocialInboxSetting::current(), ['prospect' => ['name' => 'Toko Musik Nada', 'segment' => 'Mitra Studio musik']]);
 
-    expect($partner)->toContain('calon MITRA', ProspectAgentSetting::PARTNER_COMMISSION.'%', '@bizbos.id', 'booking')
-        ->and($customer)->toContain('calon pengguna')->not->toContain('calon MITRA');
+    expect($prompt)->not->toContain('calon MITRA', '@bizbos.id');
 });

@@ -163,8 +163,13 @@ class WhatsAppAgent
             $context = ['channel' => 'WhatsApp', 'kind' => 'dm'] + ($prospect ? ['prospect' => [
                 'name' => $prospect->name, 'category' => $prospect->category, 'city' => $prospect->city, 'segment' => $prospect->segment,
                 'known' => (bool) $prospect->wa_priority,
-                'sent' => WaMessage::where('chat_id', $chat->getKey())->where('from_me', true)->count(),
                 'welcome' => $welcome,
+                'owner' => $prospect->owner_name,
+                'source' => match ($prospect->source) {
+                    'import' => 'daftar kontak yang dikumpulkan tim bizbos',
+                    'agent', 'open' => 'Google Maps (info usaha yang tercantum publik)',
+                    default => null,
+                },
             ]] : []);
 
             $result = $this->brain->answer($this->history($chat, $message, (bool) $prospect), $context, 1500);
@@ -261,6 +266,19 @@ class WhatsAppAgent
         return 'agent-wa-sent:'.now()->format('YmdH');
     }
 
+    /** Kartu kontak WhatsApp sebagai teks untuk AI: "[kartu kontak: Nama, 0812...]" (nomor diambil dari vCard bila ada). */
+    private static function contactCard(WaMessage $item): string
+    {
+        $meta = is_array($item->meta) ? $item->meta : [];
+        $number = $meta['phone'] ?? $meta['number'] ?? null;
+
+        if (! $number && preg_match('/TEL[^:]*:([+\d][\d\s\-]{6,})/i', (string) ($meta['vcard'] ?? ''), $found)) {
+            $number = $found[1];
+        }
+
+        return '[kartu kontak: '.trim(implode(', ', array_filter([trim((string) $item->body), $number ? trim((string) $number) : null]))).']';
+    }
+
     /** @return list<array{role: 'user'|'assistant', content: string}> berselang-seling, diawali & diakhiri pelanggan. */
     /**
      * $wholeThread: obrolan prospek dibaca utuh (balasannya bisa baru besok). Chat biasa hanya sesi terakhir: pesan
@@ -268,7 +286,8 @@ class WhatsAppAgent
      */
     private function history(WaChat $chat, WaMessage $current, bool $wholeThread = false): array
     {
-        $messages = WaMessage::where('chat_id', $chat->getKey())->where('type', 'text')->whereNotNull('body')
+        // Kartu kontak ikut dibaca: sering berisi pengelola yang diberikan admin/staf ("Bang Zayed, ke no ini").
+        $messages = WaMessage::where('chat_id', $chat->getKey())->whereIn('type', ['text', 'contact'])->whereNotNull('body')
             ->where('sent_at', '<=', $current->sent_at)->latest('sent_at')->limit(self::HISTORY)->get()->reverse();
 
         $turns = [];
@@ -287,7 +306,7 @@ class WhatsAppAgent
 
         foreach ($messages as $item) {
             $role = $item->from_me ? 'assistant' : 'user';
-            $content = mb_substr(trim((string) $item->body), 0, 1500);
+            $content = $item->type === 'contact' ? self::contactCard($item) : mb_substr(trim((string) $item->body), 0, 1500);
 
             if ($content === '') {
                 continue;

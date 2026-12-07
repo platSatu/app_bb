@@ -15,15 +15,11 @@ class ProspectAgentSetting extends Model
         ['name' => 'Kursus musik', 'keywords' => ['kursus musik', 'les piano', 'les gitar']],
         ['name' => 'Kursus bahasa', 'keywords' => ['kursus bahasa', 'kursus bahasa inggris', 'kursus mandarin']],
         ['name' => 'Bimbel', 'keywords' => ['bimbel', 'bimbingan belajar']],
-        ['name' => 'Mitra Toko alat musik', 'keywords' => ['toko alat musik', 'toko piano', 'toko gitar']],
-        ['name' => 'Mitra Studio musik', 'keywords' => ['studio musik', 'rental studio band', 'studio rekaman']],
-        ['name' => 'Mitra Servis piano', 'keywords' => ['servis piano', 'stem piano']],
     ];
 
     /**
-     * Segmen yang namanya diawali "Mitra" = calon MITRA (toko alat musik, studio musik, dll.), bukan calon pelanggan:
-     * Agent 1 mengajak kerja sama lewat kode referral, bukan menawarkan bizbos. Semua segmen Mitra berbagi satu giliran
-     * pencarian (dengan 3 segmen pelanggan, kira-kira 1 dari 4 tempat yang dicari adalah calon mitra).
+     * Segmen yang namanya diawali "Mitra" (toko alat musik, studio, servis piano, ...) TIDAK dicari lagi oleh Agent 3 dan
+     * TIDAK disapa Agent 1: fokus hanya tempat kursus (bahasa, musik, bimbel). Prospek Mitra lama tetap tersimpan.
      */
     public const PARTNER_PREFIX = 'Mitra';
 
@@ -107,6 +103,12 @@ class ProspectAgentSetting extends Model
         return str_starts_with(mb_strtolower(trim((string) $segment)), mb_strtolower(self::PARTNER_PREFIX));
     }
 
+    /** Batasi query prospek ke tempat kursus saja (segmen Mitra dikeluarkan). */
+    public static function onlyCourses($query)
+    {
+        return $query->where(fn ($q) => $q->whereNull('segment')->orWhere('segment', 'not like', self::PARTNER_PREFIX.'%'));
+    }
+
     public static function isPriorityArea(string $city): bool
     {
         $city = mb_strtolower($city);
@@ -134,6 +136,10 @@ class ProspectAgentSetting extends Model
         $bySegment = [];
 
         foreach ($this->segments ?? [] as $segment) {
+            if (self::isPartner($segment['name'] ?? null)) {
+                continue; // fokus tempat kursus: segmen Mitra tidak dicari
+            }
+
             foreach ($segment['keywords'] ?? [] as $keyword) {
                 $bySegment[$segment['name']][$keyword] = true;
             }

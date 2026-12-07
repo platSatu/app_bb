@@ -49,7 +49,7 @@
                                 <label class="form-label">Segmen & kata kunci</label>
                                 <textarea name="segments" rows="6" class="form-control font-monospace small" required maxlength="3000">{{ old('segments', $setting->segmentsText()) }}</textarea>
                                 <div class="form-text">Satu baris per segmen: <code>Nama segmen: kata kunci 1, kata kunci 2</code> (maks 20 segmen, 6 kata kunci).
-                                    Nama diawali <code>Mitra</code> (mis. <code>Mitra Toko alat musik: toko alat musik, toko piano</code>) = calon mitra: Agent 1 mengajak kerja sama lewat kode referral ({{ \App\Models\ProspectAgentSetting::PARTNER_COMMISSION }}%), bukan menawarkan bizbos. Semua segmen Mitra berbagi satu giliran pencarian.</div>
+                                    Fokus tempat kursus (bahasa, musik, bimbel): segmen yang namanya diawali <code>Mitra</code> tidak dicari dan tidak disapa. Pakai kata kunci yang spesifik (mis. <code>les piano</code>, bukan <code>piano</code>) supaya toko &amp; studio tidak ikut.</div>
                             </div>
                             <div class="col-12">
                                 <label class="form-label">Kota / area</label>

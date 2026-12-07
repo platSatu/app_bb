@@ -7,8 +7,8 @@ use App\Services\Agent\ProspectGreeter;
 use Illuminate\Support\Str;
 
 /*
-| Agent 1 · kenalan (prioritas) disapa paling dulu dengan sapaan akrab; arahan obrolan: santai, tawaran paling lambat
-| di balasan ketiga, catat penanggung jawab, diam kalau obrolan ditutup.
+| Agent 1 · kenalan (prioritas) disapa paling dulu dengan sapaan akrab; hanya tempat kursus yang disapa; konteks prospek
+| berisi data & penanda saja (gaya dan alur dari Arahan gaya admin).
 */
 
 function greetProspect(array $attributes = []): Prospect
@@ -41,14 +41,30 @@ it('prospek yang sudah di antrean biasa bisa dinaikkan jadi prioritas', function
         ->and($prospect->fresh()->wa_priority)->toBeTrue();
 });
 
-it('arahan obrolan: santai, tawaran resmi, catat penanggung jawab; kenalan tidak ditanya ulang nomornya', function () {
+it('konteks prospek hanya data & penanda; gaya dan alur ikut Arahan gaya admin', function () {
     $brain = app(BizbosBrain::class);
     $setting = SocialInboxSetting::current();
-    $stranger = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik']]);
+    $stranger = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik', 'category' => 'Sekolah musik',
+        'source' => 'Google Maps', 'owner' => 'Bu Rina']]);
     $known = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik', 'known' => true]]);
 
-    expect($stranger)->toContain(BizbosBrain::OFFER, BizbosBrain::SILENT, '[PJ:', 'Balasan kedua', 'JANGAN pernah memastikan ulang', 'bukan calon murid')
-        ->and($known)->toContain('KENALAN')->not->toContain('JANGAN pernah memastikan ulang');
+    expect($stranger)->toContain('ARAHAN GAYA DARI ADMIN', 'Sekolah musik', 'Google Maps', 'Bu Rina', '[PJ:', BizbosBrain::INTERESTED,
+        BizbosBrain::DECLINED, BizbosBrain::SILENT, 'kartu kontak')
+        ->not->toContain('Balasan kedua', 'SETIAP balasan harus diakhiri')
+        ->and($known)->toContain('KENALAN')
+        ->and($stranger)->not->toContain('KENALAN');
+});
+
+it('antrean sapa hanya tempat kursus; prospek segmen Mitra tetap di antrean tapi tidak disapa', function () {
+    $greeter = app(ProspectGreeter::class);
+    $course = greetProspect(['score' => 10]);
+    $partner = greetProspect(['score' => 99, 'name' => 'Toko Musik Nada', 'segment' => 'Mitra Toko alat musik']);
+    $greeter->queue([$course->getKey(), $partner->getKey()]);
+
+    $queued = $greeter->plan(SocialInboxSetting::current())['queued']->map->getKey()->all();
+
+    expect($queued)->toContain($course->getKey())->not->toContain($partner->getKey())
+        ->and($partner->fresh()->wa_status)->toBe('queued');
 });
 
 it('formulir otomatis dari bot tempat les tidak dijawab agent', function () {

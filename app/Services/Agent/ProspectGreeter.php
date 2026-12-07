@@ -3,6 +3,7 @@
 namespace App\Services\Agent;
 
 use App\Models\Prospect;
+use App\Models\ProspectAgentSetting;
 use App\Models\SocialInboxSetting;
 use App\Models\User;
 use App\Models\UserBranch;
@@ -192,7 +193,7 @@ class ProspectGreeter
 
         return [
             'followups' => $this->followupQuery($setting)->limit($remaining)->get(),
-            'queued' => Prospect::where('wa_status', 'queued')->orderByDesc('wa_priority')->orderByDesc('score')->orderBy('wa_queued_at')->limit(max($remaining, 30))->get(),
+            'queued' => ProspectAgentSetting::onlyCourses(Prospect::where('wa_status', 'queued'))->orderByDesc('wa_priority')->orderByDesc('score')->orderBy('wa_queued_at')->limit(max($remaining, 30))->get(),
             'remaining' => $remaining,
         ];
     }
@@ -216,7 +217,10 @@ class ProspectGreeter
     private function nextCandidate(SocialInboxSetting $setting): array
     {
         // Kenalan (prioritas) disapa paling dulu, sebelum sapaan ulang & antrean biasa.
-        if ($known = Prospect::where('wa_status', 'queued')->where('wa_priority', true)->orderBy('wa_queued_at')->first()) {
+        // Hanya tempat kursus yang disapa; prospek segmen Mitra tetap di antrean tapi dilewati.
+        $queued = fn () => ProspectAgentSetting::onlyCourses(Prospect::where('wa_status', 'queued'));
+
+        if ($known = $queued()->where('wa_priority', true)->orderBy('wa_queued_at')->first()) {
             return [$known, false];
         }
 
@@ -224,14 +228,14 @@ class ProspectGreeter
             return [$followup, true];
         }
 
-        return [Prospect::where('wa_status', 'queued')->orderByDesc('score')->orderBy('wa_queued_at')->first(), false];
+        return [$queued()->orderByDesc('score')->orderBy('wa_queued_at')->first(), false];
     }
 
     private function followupQuery(SocialInboxSetting $setting)
     {
         $days = (int) $setting->greet_followup_days;
 
-        return Prospect::where('wa_status', 'greeted')->whereNull('wa_followed_at')->whereNull('wa_replied_at')->where('wa_excluded', false)
+        return ProspectAgentSetting::onlyCourses(Prospect::query())->where('wa_status', 'greeted')->whereNull('wa_followed_at')->whereNull('wa_replied_at')->where('wa_excluded', false)
             ->when($days > 0, fn ($q) => $q->where('wa_greeted_at', '<=', now()->subDays($days)), fn ($q) => $q->whereRaw('1 = 0'))
             ->orderBy('wa_greeted_at');
     }
