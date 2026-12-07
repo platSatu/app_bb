@@ -49,10 +49,12 @@ it('konteks prospek hanya data & penanda; gaya dan alur ikut Arahan gaya admin',
     $known = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik', 'known' => true]]);
 
     expect($stranger)->toContain('ARAHAN GAYA DARI ADMIN', 'Sekolah musik', 'Google Maps', 'Bu Rina', '[PJ:', BizbosBrain::INTERESTED,
-        BizbosBrain::DECLINED, BizbosBrain::SILENT, 'kartu kontak')
+        BizbosBrain::DECLINED, 'kartu kontak')
         ->not->toContain('Balasan kedua', 'SETIAP balasan harus diakhiri')
         ->and($known)->toContain('KENALAN')
-        ->and($stranger)->not->toContain('KENALAN');
+        ->and($stranger)->not->toContain('KENALAN')
+        // Aturan diam berlaku untuk semua chat (juga prospek yang sudah menolak), bukan hanya konteks prospek.
+        ->and($brain->stable($setting))->toContain(BizbosBrain::SILENT, 'baik kak');
 });
 
 it('antrean sapa hanya tempat kursus; prospek segmen Mitra tetap di antrean tapi tidak disapa', function () {

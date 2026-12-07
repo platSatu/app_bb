@@ -550,7 +550,8 @@ class ProspectGreeter
         return Prospect::where(fn ($q) => $q->where('wa_chat_id', $chat->getKey())
             ->when(strlen($number) >= 10, fn ($w) => $w->orWhere('wa_number', $number))
             ->when($greeted, fn ($w) => $w->orWhere('id', $greeted)))
-            ->whereIn('wa_status', ['greeted', 'followed', 'replied', 'interested'])->latest('wa_greeted_at')->first();
+            // 'rejected' ikut: setelah obrolan ditutup, balasan "baik kak" tetap dikenali sebagai prospek (tidak dioper ke admin).
+            ->whereIn('wa_status', ['greeted', 'followed', 'replied', 'interested', 'rejected'])->latest('wa_greeted_at')->first();
     }
 
     /* ------------------------------------------------------------------ Bantuan */
