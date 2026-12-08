@@ -49,7 +49,7 @@ class BotRouter
         $message = WaMessage::with('chat.device')->find($messageId);
         $chat = $message?->chat;
 
-        if (! $message || ! $chat || $message->from_me || $chat->is_group || $message->type !== 'text'
+        if (! $message || ! $chat || $message->from_me || $chat->is_group || ! in_array($message->type, ['text', 'contact'], true)
             || ! app(\App\Services\Subscription\AppAccess::class)->branchActive($chat->branch_id, 'whatsapp')
             || blank($message->body) || $message->sent_at->diffInSeconds(now()) > self::MAX_AGE_SECONDS) {
             return;
@@ -61,6 +61,21 @@ class BotRouter
 
     private function route(WaChat $chat, WaMessage $message): void
     {
+        // Kartu kontak (mis. admin mengirim kontak pengelola): hanya Agent Bizbos di nomor Official yang menanggapi.
+        // Chatbot, auto reply & AI bot pelanggan tetap hanya untuk pesan teks.
+        if ($message->type === 'contact') {
+            if (! $this->humanIsHandling($chat) && $this->withinRateLimit($chat) && ($reply = $this->agentReply($chat, $message))) {
+                if ($reply->handover) {
+                    $this->pauseBot($chat, $reply->handoverMinutes);
+                }
+                if ($reply->text !== '') {
+                    $this->send($chat, $reply->text);
+                }
+            }
+
+            return;
+        }
+
         $text = $this->normalize($message->body);
 
         if (in_array($text, self::STOP_WORDS, true) || $this->humanIsHandling($chat)) {

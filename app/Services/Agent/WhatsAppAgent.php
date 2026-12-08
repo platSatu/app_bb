@@ -4,6 +4,7 @@ namespace App\Services\Agent;
 
 use App\Jobs\AgentWhatsAppReply;
 use App\Models\AiUnanswered;
+use App\Models\Prospect;
 use App\Models\SocialInboxSetting;
 use App\Models\UserBranch;
 use App\Models\WaChat;
@@ -165,7 +166,9 @@ class WhatsAppAgent
                 'known' => (bool) $prospect->wa_priority,
                 'welcome' => $welcome,
                 'owner' => $prospect->owner_name,
+                'referral' => $prospect->source === 'referral',
                 'source' => match ($prospect->source) {
+                    'referral' => 'diberikan oleh admin/staf '.$prospect->name.' sebagai pengelola yang bisa dihubungi',
                     'import' => 'daftar kontak yang dikumpulkan tim bizbos',
                     'agent', 'open' => 'Google Maps (info usaha yang tercantum publik)',
                     default => null,
@@ -214,12 +217,41 @@ class WhatsAppAgent
         }
 
         // Orang yang disebut sebagai penentu (mis. owner): dicatat di catatan, dan jadi nama pemilik kalau masih kosong.
+        $referral = null;
+
         if ($result['contact']) {
-            $changes['notes'] = mb_substr(trim(($prospect->notes ? $prospect->notes."\n" : '').'Penanggung jawab (dari chat '.now()->format('d/m').'): '.$result['contact']), 0, 2000);
+            $number = $this->picNumber($chat, $prospect, $result['contact']);
+            $changes['notes'] = mb_substr(trim(($prospect->notes ? $prospect->notes."\n" : '').'Penanggung jawab (dari chat '.now()->format('d/m').'): '
+                .$result['contact'].($number ? '' : ' (nomor belum terbaca, cek kartu kontak di Inbox)')), 0, 2000);
             $changes += blank($prospect->owner_name) ? ['owner_name' => mb_substr($result['contact'], 0, 100), 'owner_source' => 'chat'] : [];
+            $referral = $number;
         }
 
         $prospect->forceFill($changes)->save();
+
+        // Nomor pengelola yang diberikan: disapa agent dengan sapaan rujukan (diambil lebih dulu dari antrean biasa).
+        if ($referral) {
+            $this->prospects->queueReferral($prospect, (string) $result['contact'], $referral);
+        }
+    }
+
+    /** Nomor HP pengelola: dari teks [PJ: ...] atau dari kartu kontak yang dikirim di chat ini (7 hari terakhir). */
+    private function picNumber(WaChat $chat, \App\Models\Prospect $prospect, string $contact): ?string
+    {
+        if (preg_match('/(?<!\d)((?:\+?62|0)8[\d\s\-]{7,16})/', $contact, $found) && ($number = Prospect::mobileNumber(preg_replace('/\D/', '', $found[1])))) {
+            return $number !== $prospect->wa_number ? $number : null;
+        }
+
+        $cards = WaMessage::where('chat_id', $chat->getKey())->where('from_me', false)->where('type', 'contact')
+            ->where('sent_at', '>=', now()->subDays(7))->latest('sent_at')->limit(3)->get();
+
+        foreach ($cards as $card) {
+            if (($number = self::contactNumber($card)) && $number !== $prospect->wa_number) {
+                return $number;
+            }
+        }
+
+        return null;
     }
 
     /** Nomor di branch milik superadmin (Bizbos Official). Disimpan sebentar supaya jalur customer tetap ringan. */
@@ -269,14 +301,26 @@ class WhatsAppAgent
     /** Kartu kontak WhatsApp sebagai teks untuk AI: "[kartu kontak: Nama, 0812...]" (nomor diambil dari vCard bila ada). */
     private static function contactCard(WaMessage $item): string
     {
-        $meta = is_array($item->meta) ? $item->meta : [];
-        $number = $meta['phone'] ?? $meta['number'] ?? null;
+        $number = self::contactNumber($item);
 
-        if (! $number && preg_match('/TEL[^:]*:([+\d][\d\s\-]{6,})/i', (string) ($meta['vcard'] ?? ''), $found)) {
-            $number = $found[1];
+        return '[kartu kontak: '.trim(implode(', ', array_filter([trim((string) $item->body), $number]))).']';
+    }
+
+    /**
+     * Nomor HP di kartu kontak. Formatnya ditulis gateway WhatsApp, jadi dicari longgar di seluruh meta:
+     * vCard (TEL...; waid=628...), atau nomor 08/628 biasa. null = tidak ditemukan.
+     */
+    public static function contactNumber(WaMessage $item): ?string
+    {
+        $raw = is_array($item->meta) ? json_encode($item->meta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : (string) $item->getRawOriginal('meta');
+
+        foreach (['/waid=(\d{9,15})/', '/TEL[^:"]*:\s*([+\d][\d\s\-]{6,})/i', '/(?<!\d)((?:\+?62|0)8\d{7,12})(?!\d)/'] as $pattern) {
+            if (preg_match($pattern, $raw, $found) && ($number = Prospect::mobileNumber($found[1]))) {
+                return $number;
+            }
         }
 
-        return '[kartu kontak: '.trim(implode(', ', array_filter([trim((string) $item->body), $number ? trim((string) $number) : null]))).']';
+        return null;
     }
 
     /** @return list<array{role: 'user'|'assistant', content: string}> berselang-seling, diawali & diakhiri pelanggan. */

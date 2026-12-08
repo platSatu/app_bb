@@ -49,6 +49,9 @@ class ProspectGreeter
 
     private const CANDIDATE_TRIES = 10;
 
+    /** Obrolan berhenti di tengah: sapa lanjutan sekali kalau pertanyaan terakhir agent tidak dijawab sekian hari. */
+    private const RESUME_AFTER_DAYS = 2;
+
     public function __construct(private readonly BizbosBrain $brain, private readonly WaGateway $wa) {}
 
     /** Satu putaran (tiap menit). @return string ringkasan untuk log perintah */
@@ -94,6 +97,17 @@ class ProspectGreeter
         }
 
         try {
+            // Obrolan yang berhenti di tengah (pertanyaan agent belum dijawab): satu sapa lanjutan, memakai kuota harian yang sama.
+            if ((int) $setting->greet_followup_days > 0 && ($resume = $this->resumeCandidate())) {
+                [$stalled, $chat, $last] = $resume;
+
+                if ($this->resume($stalled, $chat, $last, $device)) {
+                    $setting->forceFill(['greet_next_at' => now()->addSeconds($this->nextGapSeconds($setting))])->save();
+
+                    return 'Sapa lanjutan terkirim ke '.$stalled->name.'.';
+                }
+            }
+
             for ($i = 0; $i < self::CANDIDATE_TRIES; $i++) {
                 [$prospect, $followup] = $this->nextCandidate($setting);
 
@@ -187,6 +201,31 @@ class ProspectGreeter
     }
 
     /** @return array{followups: Collection, queued: Collection, remaining: int} rencana hari ini untuk ditampilkan */
+    /**
+     * Prospek memberi nama & nomor pengelola lewat chat: nomor itu dimasukkan antrean sebagai prospek rujukan
+     * (source "referral") dan disapa lebih dulu dengan sapaan rujukan ("kontak Bapak/Ibu kami dapat dari admin ...").
+     * Tidak dibuat kalau nomornya sudah pernah jadi prospek, sudah terdaftar di bizbos, atau sudah pernah chat.
+     */
+    public function queueReferral(Prospect $from, string $contact, string $number): ?Prospect
+    {
+        if ($number === $from->wa_number || Prospect::where('wa_number', $number)->orWhere('external_id', 'ref:'.$number)->exists()
+            || User::where('handphone', $number)->exists() || $this->existingChat($number)) {
+            return null;
+        }
+
+        $name = trim((string) Str::of($contact)->before(',')->replaceMatches('/[\d+\-\s]{8,}/', '')->trim(" -:"));
+
+        $referral = Prospect::create([
+            'source' => 'referral', 'external_id' => 'ref:'.$number, 'name' => $from->name, 'category' => $from->category,
+            'segment' => $from->segment, 'score' => $from->score, 'city' => $from->city, 'province' => $from->province,
+            'whatsapp' => $number, 'owner_name' => $name !== '' ? mb_substr($name, 0, 100) : null, 'owner_source' => 'chat', 'status' => 'new',
+            'notes' => mb_substr('Rujukan dari chat '.$from->name.' ('.now()->format('d/m').'): '.$contact, 0, 2000),
+        ]);
+        $referral->forceFill(['wa_number' => $number, 'wa_status' => 'queued', 'wa_queued_at' => now(), 'wa_priority' => false])->save();
+
+        return $referral;
+    }
+
     public function plan(SocialInboxSetting $setting): array
     {
         $remaining = max(0, (int) $setting->greet_daily - $this->sentToday());
@@ -222,6 +261,11 @@ class ProspectGreeter
 
         if ($known = $queued()->where('wa_priority', true)->orderBy('wa_queued_at')->first()) {
             return [$known, false];
+        }
+
+        // Rujukan (nomor pengelola yang diberikan admin/staf): orang yang berhak memutuskan, disapa sebelum antrean biasa.
+        if ($referral = $queued()->where('source', 'referral')->orderBy('wa_queued_at')->first()) {
+            return [$referral, false];
         }
 
         if ($followup = $this->followupQuery($setting)->first()) {
@@ -319,6 +363,92 @@ class ProspectGreeter
         return 'sent';
     }
 
+    /**
+     * Prospek yang sudah membalas lalu diam: pesan terakhir di chat adalah pertanyaan agent, 2-7 hari lalu, chat tidak sedang
+     * dipegang admin. Hanya sekali per prospek (wa_followed_at), jadi tidak pernah dikejar berulang.
+     *
+     * @return array{0: Prospect, 1: WaChat, 2: WaMessage}|null
+     */
+    private function resumeCandidate(): ?array
+    {
+        $prospects = ProspectAgentSetting::onlyCourses(Prospect::query())->whereIn('wa_status', ['replied', 'interested'])
+            ->whereNull('wa_followed_at')->where('wa_excluded', false)->whereNotNull('wa_chat_id')
+            ->whereBetween('wa_replied_at', [now()->subDays(14), now()->subDays(self::RESUME_AFTER_DAYS)])
+            ->orderBy('wa_replied_at')->limit(20)->get();
+
+        foreach ($prospects as $prospect) {
+            $chat = WaChat::find($prospect->wa_chat_id);
+
+            if (! $chat || $chat->assigned_user_id || $chat->bot_paused_until?->isFuture()
+                || $chat->human_replied_at?->gt(now()->subDays(self::RESUME_AFTER_DAYS + 1))) {
+                continue;
+            }
+
+            $last = WaMessage::where('chat_id', $chat->getKey())->orderByDesc('sent_at')->orderByDesc('created_at')->first();
+
+            if ($last && $last->from_me && $last->type === 'text' && str_contains((string) $last->body, '?')
+                && $last->sent_at?->between(now()->subDays(7), now()->subDays(self::RESUME_AFTER_DAYS))) {
+                return [$prospect, $chat, $last];
+            }
+        }
+
+        return null;
+    }
+
+    private function resume(Prospect $prospect, WaChat $chat, WaMessage $last, WaDevice $device): bool
+    {
+        $number = $prospect->wa_number ?: Prospect::mobileNumber($chat->phone);
+
+        if (! $number) {
+            $prospect->forceFill(['wa_followed_at' => $prospect->wa_replied_at, 'wa_note' => 'Sapa lanjutan dilewati: nomor tidak ada'])->save();
+
+            return false;
+        }
+
+        $text = $this->composeResume((string) $last->body);
+        $result = $this->wa->sendText((string) $device->branch_id, [
+            'device_id' => $device->getKey(), 'to' => $number, 'text' => $text, 'client_ref' => 'agent-resume:'.Str::uuid(),
+        ]);
+
+        if (! ($result['success'] ?? false)) {
+            Log::warning('[SAPA LANJUTAN] Gagal kirim', ['prospect' => $prospect->getKey(), 'message' => $result['message'] ?? null]);
+            // Tanggal lama: tidak dicoba lagi & tidak memakan kuota hari ini.
+            $prospect->forceFill(['wa_followed_at' => $prospect->wa_replied_at, 'wa_note' => 'Sapa lanjutan gagal terkirim'])->save();
+
+            return false;
+        }
+
+        $prospect->forceFill(['wa_followed_at' => now(), 'wa_note' => 'Disapa lanjutan (obrolan berhenti di tengah)'])->save();
+
+        return true;
+    }
+
+    /** Sapa lanjutan: sopan, sedikit formal, hangat; melanjutkan pertanyaan terakhir tanpa mengulang penawaran. */
+    private function composeResume(string $lastQuestion): string
+    {
+        $greeting = $this->timeGreeting();
+
+        try {
+            $text = trim($this->brain->client(SocialInboxSetting::current())->complete(
+                'Tulis SATU pesan WhatsApp sapa lanjutan (maks 2 kalimat pendek) dalam bahasa Indonesia yang sopan, sedikit formal, dan hangat. '
+                .'Obrolan sebelumnya berhenti karena pertanyaanmu belum dijawab. Mulai dengan salam waktu, tanyakan ringan apakah sudah ada kabar '
+                .'tentang pertanyaanmu itu (sebut intinya singkat, jangan salin utuh), dan beri ruang kalau belum sempat. Jangan ulangi perkenalan '
+                .'atau penawaran panjang. Tanpa link, tanpa harga, tanpa tanda kutip. Balas hanya isi pesannya.',
+                json_encode(['salam_waktu' => $greeting, 'pertanyaan_terakhir' => mb_substr($lastQuestion, 0, 500)], JSON_UNESCAPED_UNICODE),
+                120,
+            ));
+            $text = trim($text, " \t\n\r\0\x0B\"“”'");
+
+            if ($text !== '' && mb_strlen($text) <= 300 && ! preg_match('#https?://|www\.|rp\s?\d#iu', $text)) {
+                return $text;
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return "{$greeting} Kak, mohon maaf mengganggu kembali 🙏 Apakah sudah ada kabar terkait pertanyaan saya sebelumnya? Kalau belum sempat, tidak apa-apa, Kak.";
+    }
+
     /** Sapaan pendek tanpa link & tanpa promosi. AI menulis supaya tidak pernah sama persis; gagal = template cadangan. */
     private function compose(Prospect $prospect, bool $followup): string
     {
@@ -333,6 +463,10 @@ class ProspectGreeter
                 .match (true) {
                     (bool) $prospect->wa_priority => 'Orang ini KENALAN: tim bizbos sudah pernah berkunjung ke usahanya. Mulai dengan salam waktu, sebut dari tim bizbos '
                         .'yang kemarin berkunjung, dan tanyakan kabar dengan akrab. Jangan tanyakan apakah benar dengan usaha ini.',
+                    $prospect->source === 'referral' => 'Orang ini PENGELOLA yang kontaknya diberikan oleh admin/staf tempat kursusnya. Mulai dengan salam waktu, '
+                        .'sapa namanya kalau ada, sebut dari tim bizbos dan bahwa kontaknya didapat dari admin nama_usaha, lalu satu kalimat maksud '
+                        .'(aplikasi untuk membantu mengelola jadwal, absensi, dan tagihan SPP; ada free trial 30 hari) dan tanyakan apakah berkenan '
+                        .'dijelaskan singkat. Bahasa sopan dan sedikit formal, tetap hangat; maks 3 kalimat pendek.',
                     $followup => 'Ini sapaan ulang karena pesan sebelumnya belum dibalas. Jangan ulangi pertanyaan "betul ini dengan ...". Sebut singkat dari '
                         .'bizbos (aplikasi jadwal, absensi & tagihan untuk tempat les), sebut ada '.BizbosBrain::OFFER.', lalu tanya ringan boleh diceritakan singkat atau tidak.',
                     // Sebut "dari tim bizbos" sejak awal supaya tidak dikira orang tua murid yang mau bertanya soal les.
@@ -340,7 +474,8 @@ class ProspectGreeter
                         .'tersebut. Jangan jelaskan produk dulu, jangan bilang mau bertanya.',
                 }
                 .' Balas hanya isi pesannya.',
-                json_encode(['salam_waktu' => $greeting, 'nama_usaha' => $name, 'kategori' => $prospect->category, 'kota' => $prospect->city], JSON_UNESCAPED_UNICODE),
+                json_encode(['salam_waktu' => $greeting, 'nama_usaha' => $name, 'kategori' => $prospect->category, 'kota' => $prospect->city]
+                    + ($prospect->source === 'referral' ? ['nama_pengelola' => $prospect->owner_name] : []), JSON_UNESCAPED_UNICODE),
                 120,
             ));
             $text = trim($text, " \t\n\r\0\x0B\"“”'");
@@ -354,6 +489,9 @@ class ProspectGreeter
 
         $templates = match (true) {
             (bool) $prospect->wa_priority => ["{$greeting} Kak 😊 Ini dari tim bizbos yang kemarin mampir ke {$name}. Apa kabar Kak?"],
+            $prospect->source === 'referral' => ["{$greeting}".($prospect->owner_name ? " {$prospect->owner_name}" : ' Kak').", saya dari tim bizbos 🙏 "
+                ."Kontak Bapak/Ibu kami dapat dari admin {$name}. Kami ingin menawarkan aplikasi untuk membantu mengelola jadwal, absensi, dan tagihan SPP, "
+                ."dan saat ini sedang ada free trial 30 hari. Apakah berkenan saya jelaskan singkat?"],
             $followup => ["Halo Kak, maaf ganggu lagi 🙏 Saya dari bizbos, aplikasi jadwal & tagihan untuk tempat les. Lagi ada trial gratis 30 hari, boleh saya ceritain singkat?"],
             default => ["{$greeting} Kak, saya dari tim bizbos 🙏 betul ini dengan {$name}?", "{$greeting} Kak, saya dari tim bizbos. Ini dengan {$name} ya?"],
         };

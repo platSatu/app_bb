@@ -63,7 +63,7 @@ class SweepAgentWhatsApp extends Command
         foreach ($chats as $chat) {
             $last = WaMessage::where('chat_id', $chat->getKey())->orderByDesc('sent_at')->orderByDesc('created_at')->first();
 
-            if (! $last || $last->from_me || $last->type !== 'text' || blank($last->body)
+            if (! $last || $last->from_me || ! in_array($last->type, ['text', 'contact'], true) || blank($last->body)
                 || $last->sent_at === null || $last->sent_at->gt(now()->subMinutes(self::MIN_WAIT_MINUTES))
                 || $last->sent_at->lt(now()->subHours(self::MAX_AGE_HOURS))) {
                 continue;

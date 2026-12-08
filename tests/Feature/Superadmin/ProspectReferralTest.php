@@ -1,0 +1,66 @@
+<?php
+
+use App\Models\Prospect;
+use App\Models\SocialInboxSetting;
+use App\Models\WaMessage;
+use App\Services\Agent\BizbosBrain;
+use App\Services\Agent\ProspectGreeter;
+use App\Services\Agent\WhatsAppAgent;
+use Illuminate\Support\Str;
+
+/*
+| Agent 1 · responsif sampai ke pengelola: nomor di kartu kontak terbaca, nomor pengelola yang diberikan admin/staf
+| masuk antrean sebagai prospek rujukan dan disapa lebih dulu, dan Agent 1 tidak lagi bertanya "harus ke siapa".
+*/
+
+function referralSource(array $attributes = []): Prospect
+{
+    return tap((new Prospect())->forceFill($attributes + [
+        'source' => 'import', 'external_id' => 'import:'.Str::random(10), 'name' => "Pingu's English", 'segment' => 'Kursus bahasa',
+        'city' => 'Jakarta Utara', 'status' => 'contacted', 'is_closed' => false, 'score' => 80,
+        'wa_number' => '62812'.random_int(10000000, 99999999), 'wa_status' => 'replied',
+    ]))->save();
+}
+
+it('nomor HP di kartu kontak terbaca dari vCard maupun waid', function (array $meta, ?string $expected) {
+    $card = (new WaMessage())->forceFill(['type' => 'contact', 'body' => 'Bu Winda', 'meta' => $meta]);
+
+    expect(WhatsAppAgent::contactNumber($card))->toBe($expected);
+})->with([
+    'vcard TEL' => [['vcard' => "BEGIN:VCARD\nFN:Bu Winda\nTEL;type=CELL:+62 813-1536-4778\nEND:VCARD"], '6281315364778'],
+    'waid' => [['contacts' => [['vcard' => 'TEL;waid=6281315364778:+62 813-1536-4778']]], '6281315364778'],
+    'nomor 08 biasa' => [['phone' => '081315364778'], '6281315364778'],
+    'tanpa nomor' => [['displayName' => 'Bu Winda'], null],
+]);
+
+it('nomor pengelola masuk antrean sebagai rujukan, sekali saja, dan disapa sebelum antrean biasa', function () {
+    $greeter = app(ProspectGreeter::class);
+    $from = referralSource();
+    $regular = tap((new Prospect())->forceFill([
+        'source' => 'import', 'external_id' => 'import:'.Str::random(10), 'name' => 'Bimbel Biasa', 'segment' => 'Bimbel',
+        'status' => 'new', 'is_closed' => false, 'score' => 99, 'whatsapp' => '628121111222',
+    ]))->save();
+    $greeter->queue([$regular->getKey()]);
+
+    $referral = $greeter->queueReferral($from, 'Bu Winda, Team Leader, 081315364778', '6281315364778');
+
+    expect($referral)->not->toBeNull()
+        ->and($referral->source)->toBe('referral')
+        ->and($referral->owner_name)->toBe('Bu Winda')
+        ->and($referral->wa_status)->toBe('queued')
+        ->and($referral->name)->toBe("Pingu's English")
+        ->and($greeter->queueReferral($from, 'Bu Winda', '6281315364778'))->toBeNull() // tidak dobel
+        ->and($greeter->queueReferral($from, 'diri sendiri', $from->wa_number))->toBeNull();
+
+    $next = (fn () => $this->nextCandidate(SocialInboxSetting::current()))->call($greeter);
+
+    expect($next[0]->getKey())->toBe($referral->getKey())->and($next[1])->toBeFalse();
+});
+
+it('Agent 1 tahu sedang bicara dengan pengelola rujukan, jadi tidak bertanya lagi harus ke siapa', function () {
+    $prompt = app(BizbosBrain::class)->dynamic(SocialInboxSetting::current(), ['prospect' => [
+        'name' => "Pingu's English", 'referral' => true, 'source' => "diberikan oleh admin/staf Pingu's English", 'owner' => 'Bu Winda',
+    ]]);
+
+    expect($prompt)->toContain('PENGELOLA yang ditunjuk', 'Bu Winda', "admin/staf Pingu's English");
+});

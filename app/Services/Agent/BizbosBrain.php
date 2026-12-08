@@ -173,6 +173,8 @@ class BizbosBrain
             ."untuk cara bicara, alur, dan kapan berhenti.\n{$lines}\n"
             .(! empty($prospect['known']) ? "- Mereka KENALAN: tim bizbos sudah pernah berkunjung ke usahanya; ngobrol akrab, tidak perlu memastikan nomor.\n" : '')
             .(! empty($prospect['welcome']) ? "- Pesan terakhir mereka adalah sambutan otomatis dari sistem mereka, bukan diketik orangnya.\n" : '')
+            .(! empty($prospect['referral']) ? "- Orang ini PENGELOLA yang ditunjuk admin/staf tempat kursusnya: jangan tanya lagi harus ke siapa. "
+                ."Langsung bantu: kenali kebutuhannya, tawarkan trial gratis 30 hari atau demo singkat.\n" : '')
             ."- Tawaran resmi untuk yang berminat: ".self::OFFER."; link daftar ".route('register').". Jangan menjanjikan promo lain.\n"
             ."Pesan bertanda [kartu kontak: ...] adalah kontak yang mereka kirim (biasanya pengelola yang bisa dihubungi).\n\n"
             ."PENANDA (ditulis di akhir balasan, tidak terlihat oleh mereka):\n"
