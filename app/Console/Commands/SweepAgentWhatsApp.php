@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Log;
  * (misalnya antrean telat sehingga BotRouter menganggap pesannya lama, atau AI sempat gangguan) diantrekan ulang.
  *
  * Pengaman: hanya branch superadmin, bukan grup, tidak dipegang admin (ditugaskan, bot dijeda, atau admin membalas
- * sendiri dalam 12 jam terakhir), pesan teks 3 menit - 2 jam lalu, bukan STOP & bukan topik sensitif, maks 2x per pesan.
+ * sendiri dalam 3 jam terakhir), pesan teks 3 menit - 2 jam lalu, bukan STOP & bukan topik sensitif, maks 2x per pesan.
  * Pengecekan akhir (masih pesan terakhir, pengaturan, batas per jam) tetap dilakukan WhatsAppAgent::respond().
  */
 class SweepAgentWhatsApp extends Command

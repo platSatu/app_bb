@@ -36,7 +36,7 @@ class WhatsAppAgent
     private const HANDOFF_MINUTES = 180;
 
     /** Setelah admin membalas sendiri, agent diam selama ini di chat itu (bot biasa hanya 5 menit). */
-    private const HUMAN_HOLD_HOURS = 12;
+    private const HUMAN_HOLD_HOURS = 3;
 
     public const HANDOFF_TEXT = 'Baik Kak, untuk yang ini saya sambungkan ke tim bizbos ya 🙏 Mohon ditunggu sebentar.';
 
