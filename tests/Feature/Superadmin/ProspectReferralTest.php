@@ -103,3 +103,11 @@ it('penanda admin tanpa teks tetap memakai kalimat baku', function () {
 
     expect($result['handoff'])->toBeTrue()->and($result['text'])->toBeNull();
 });
+
+it('tidak menyebut AI tanpa ditanya, dan orang yang mencari seseorang diberi jalan ke admin', function () {
+    $brain = app(BizbosBrain::class);
+    $setting = SocialInboxSetting::current();
+
+    expect($brain->stable($setting))->toContain('Kalau tidak ditanya, jangan menyebut dirimu AI')
+        ->and($brain->dynamic($setting, ['channel' => 'WhatsApp', 'kind' => 'dm']))->toContain('mencari orang tertentu', '[ADMIN]');
+});
