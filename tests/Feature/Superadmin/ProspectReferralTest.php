@@ -64,3 +64,15 @@ it('Agent 1 tahu sedang bicara dengan pengelola rujukan, jadi tidak bertanya lag
 
     expect($prompt)->toContain('PENGELOLA yang ditunjuk', 'Bu Winda', "admin/staf Pingu's English");
 });
+
+it('orang yang chat duluan dilayani sebagai CS, bukan ditanya siapa pemiliknya', function () {
+    $brain = app(BizbosBrain::class);
+    $setting = SocialInboxSetting::current();
+
+    $customer = $brain->dynamic($setting, ['channel' => 'WhatsApp', 'kind' => 'dm']);
+    $prospect = $brain->dynamic($setting, ['channel' => 'WhatsApp', 'kind' => 'dm', 'prospect' => ['name' => 'Bimbel Cerdas']]);
+
+    expect($customer)->toContain('berperan sebagai CS', 'apakah ada yang bisa kami bantu')
+        ->and($prospect)->not->toContain('berperan sebagai CS')
+        ->and($prospect)->toContain('calon pelanggan');
+});

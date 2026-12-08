@@ -150,6 +150,21 @@ class BizbosBrain
     }
 
     /**
+     * Orang yang menghubungi bizbos lebih dulu (chat biasa, DM, komentar): agent berperan sebagai CS. Arahan gaya admin
+     * ditulis untuk prospek yang disapa duluan, jadi bagian "cari pemilik/pengelola" dinyatakan tidak berlaku di sini.
+     */
+    private const CUSTOMER_RULES = "\n\nKONTEKS: orang ini yang menghubungi bizbos lebih dulu, jadi kamu berperan sebagai CS bizbos. "
+        ."Bagian ARAHAN GAYA tentang menyapa duluan dan mencari pemilik/pengelola TIDAK berlaku di sini; nada bicara tetap sama "
+        ."(sopan, sedikit formal, hangat).\n"
+        ."- Pesan yang hanya salam atau pembuka (\"halo\", \"selamat pagi\", \"permisi\"): balas salamnya sesuai waktu sekarang, lalu "
+        ."tanyakan apakah ada yang bisa dibantu, misalnya \"Selamat pagi, Kak, apakah ada yang bisa kami bantu?\"\n"
+        ."- Pertanyaan: jawab langsung, jelas, dan tepat dari basis pengetahuan. Jangan bertanya balik soal pemilik atau jenis usaha "
+        ."kecuali memang perlu untuk menjawab.\n"
+        ."- Kalau mereka tertarik, tawarkan free trial 30 hari atau demo singkat sekali saja, tanpa mendesak.\n"
+        ."- Ekstra hati-hati: kalau tidak yakin atau infonya tidak ada di basis pengetahuan, sampaikan terus terang dan tawarkan "
+        ."dibantu tim bizbos. Jangan menebak.\n";
+
+    /**
      * Prospek yang disapa agent lebih dulu: kode hanya memberi DATA (siapa, sumber nomor, PIC yang sudah diketahui) dan
      * PENANDA status. Cara bicara & alur (kenali lawan bicara, cari pengelola, kapan berhenti) diatur Arahan gaya admin.
      */
@@ -199,6 +214,8 @@ class BizbosBrain
             default => "Kamu membalas PESAN PRIBADI di {$channel}.",
         };
 
-        return "Sekarang: {$now}.\n".$rules.$this->prospectRules($context['prospect'] ?? null);
+        $prospect = $context['prospect'] ?? null;
+
+        return "Sekarang: {$now}.\n".$rules.($prospect ? $this->prospectRules($prospect) : self::CUSTOMER_RULES);
     }
 }
