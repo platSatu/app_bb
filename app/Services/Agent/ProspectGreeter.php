@@ -97,6 +97,17 @@ class ProspectGreeter
         }
 
         try {
+            // "Nanti saya pertimbangkan": tindak lanjut sekali pada waktu yang dijadwalkan, memakai kuota harian yang sama.
+            if ($due = $this->recheckCandidate()) {
+                [$considering, $chat] = $due;
+
+                if ($this->recheck($considering, $chat, $device)) {
+                    $setting->forceFill(['greet_next_at' => now()->addSeconds($this->nextGapSeconds($setting))])->save();
+
+                    return 'Tindak lanjut terkirim ke '.$considering->name.'.';
+                }
+            }
+
             // Obrolan yang berhenti di tengah (pertanyaan agent belum dijawab): satu sapa lanjutan, memakai kuota harian yang sama.
             if ((int) $setting->greet_followup_days > 0 && ($resume = $this->resumeCandidate())) {
                 [$stalled, $chat, $last] = $resume;
@@ -140,7 +151,7 @@ class ProspectGreeter
     /* ------------------------------------------------------------------ Antrean (aksi admin) */
 
     /** Masukkan ke antrean: hanya prospek Baru, belum pernah disapa, dan tidak "Jangan disapa". @return array{queued:int, skipped:int} */
-    /** $priority: kenalan yang sudah dikunjungi -> disapa paling dulu, dengan sapaan akrab (bukan "betul ini dengan ...?"). */
+    /** $priority: prospek prioritas -> disapa paling dulu, dengan sapaan perkenalan yang hangat (bukan "betul ini dengan ...?"). */
     public function queue(array $ids, bool $priority = false): array
     {
         $queued = Prospect::whereIn('id', $ids)->where('status', 'new')->where('wa_excluded', false)
@@ -372,7 +383,7 @@ class ProspectGreeter
     private function resumeCandidate(): ?array
     {
         $prospects = ProspectAgentSetting::onlyCourses(Prospect::query())->whereIn('wa_status', ['replied', 'interested'])
-            ->whereNull('wa_followed_at')->where('wa_excluded', false)->whereNotNull('wa_chat_id')
+            ->whereNull('wa_followed_at')->whereNull('wa_recheck_at')->where('wa_excluded', false)->whereNotNull('wa_chat_id')
             ->whereBetween('wa_replied_at', [now()->subDays(14), now()->subDays(self::RESUME_AFTER_DAYS)])
             ->orderBy('wa_replied_at')->limit(20)->get();
 
@@ -393,6 +404,84 @@ class ProspectGreeter
         }
 
         return null;
+    }
+
+    /**
+     * Prospek yang sedang mempertimbangkan dan jadwal tindak lanjutnya sudah tiba. Chat yang sedang dipegang admin atau sudah berlanjut
+     * (pesan terakhir dari mereka) tidak disapa; jadwalnya dihapus supaya tidak dicek terus.
+     *
+     * @return array{0: Prospect, 1: WaChat}|null
+     */
+    private function recheckCandidate(): ?array
+    {
+        $prospects = Prospect::whereNotNull('wa_recheck_at')->where('wa_recheck_at', '<=', now())->where('wa_excluded', false)
+            ->whereIn('wa_status', ['replied', 'interested', 'greeted', 'followed'])->orderBy('wa_recheck_at')->limit(10)->get();
+
+        foreach ($prospects as $prospect) {
+            $chat = $prospect->wa_chat_id ? WaChat::find($prospect->wa_chat_id) : null;
+            $last = $chat ? WaMessage::where('chat_id', $chat->getKey())->orderByDesc('sent_at')->orderByDesc('created_at')->first() : null;
+            $skip = match (true) {
+                ! $chat => 'chat tidak ditemukan',
+                $chat->assigned_user_id || $chat->bot_paused_until?->isFuture() || $chat->human_replied_at?->gt(now()->subDays(3)) => 'chat dipegang admin',
+                ! $last || ! $last->from_me => 'obrolan sudah berlanjut',
+                default => null,
+            };
+
+            if ($skip === null) {
+                return [$prospect, $chat];
+            }
+
+            $prospect->forceFill(['wa_recheck_at' => null, 'wa_note' => 'Tindak lanjut dilewati: '.$skip])->save();
+        }
+
+        return null;
+    }
+
+    private function recheck(Prospect $prospect, WaChat $chat, WaDevice $device): bool
+    {
+        $number = $prospect->wa_number ?: Prospect::mobileNumber($chat->phone);
+        $result = $number ? $this->wa->sendText((string) $device->branch_id, [
+            'device_id' => $device->getKey(), 'to' => $number, 'text' => $this->composeRecheck($prospect), 'client_ref' => 'agent-recheck:'.Str::uuid(),
+        ]) : ['success' => false, 'message' => 'nomor tidak ada'];
+
+        if (! ($result['success'] ?? false)) {
+            Log::warning('[TINDAK LANJUT] Gagal kirim', ['prospect' => $prospect->getKey(), 'message' => $result['message'] ?? null]);
+            $prospect->forceFill(['wa_recheck_at' => null, 'wa_note' => 'Tindak lanjut gagal terkirim'])->save();
+
+            return false;
+        }
+
+        $prospect->forceFill(['wa_recheck_at' => null, 'wa_followed_at' => now(), 'wa_note' => 'Ditindaklanjuti (sedang mempertimbangkan)'])->save();
+
+        return true;
+    }
+
+    /** Tindak lanjut "sudah sempat dipertimbangkan?": sopan, sedikit formal, hangat; tanpa mengulang penawaran. */
+    private function composeRecheck(Prospect $prospect): string
+    {
+        $greeting = $this->timeGreeting();
+
+        try {
+            $text = trim($this->brain->client(SocialInboxSetting::current())->complete(
+                'Tulis SATU pesan WhatsApp tindak lanjut (maks 2 kalimat) dalam bahasa Indonesia yang sopan, sedikit formal, dan hangat. Beberapa hari lalu '
+                .'orang ini bilang akan mempertimbangkan bizbos. Mulai dengan salam waktu, sapa nama_pengelola kalau ada (pakai Pak/Bu hanya kalau jelas dari '
+                .'namanya, kalau ragu pakai Kak; tanpa nama cukup Kak), mohon maaf mengganggu kembali, sebut menindaklanjuti percakapan beberapa hari lalu '
+                .'mengenai bizbos, lalu tanyakan apakah sudah sempat mempertimbangkannya. Tanpa link, tanpa harga, tanpa tanda kutip, jangan ulangi penawaran. '
+                .'Balas hanya isi pesannya.',
+                json_encode(['salam_waktu' => $greeting, 'nama_pengelola' => $prospect->owner_name, 'nama_usaha' => $prospect->name], JSON_UNESCAPED_UNICODE),
+                120,
+            ));
+            $text = trim($text, " \t\n\r\0\x0B\"“”'");
+
+            if ($text !== '' && mb_strlen($text) <= 300 && ! preg_match('#https?://|www\.|rp\s?\d#iu', $text)) {
+                return $text;
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return "{$greeting} ".$this->callName($prospect->owner_name).', mohon maaf mengganggu kembali 🙏 Menindaklanjuti percakapan kita beberapa hari lalu '
+            .'mengenai bizbos, apakah sudah sempat dipertimbangkan?';
     }
 
     private function resume(Prospect $prospect, WaChat $chat, WaMessage $last, WaDevice $device): bool
@@ -461,8 +550,12 @@ class ProspectGreeter
                 'Tulis SATU pesan WhatsApp pembuka yang sangat singkat (maks 2 kalimat pendek) dalam bahasa Indonesia santai yang ramah, '
                 .'seperti orang yang menyapa duluan, bukan bahasa resmi. Tanpa link, tanpa harga, tanpa emoji berlebihan, tanpa tanda kutip. '
                 .match (true) {
-                    (bool) $prospect->wa_priority => 'Orang ini KENALAN: tim bizbos sudah pernah berkunjung ke usahanya. Mulai dengan salam waktu, sebut dari tim bizbos '
-                        .'yang kemarin berkunjung, dan tanyakan kabar dengan akrab. Jangan tanyakan apakah benar dengan usaha ini.',
+                    // Prioritas = disapa duluan, BUKAN berarti pernah bertemu: jangan mengaku pernah berkunjung.
+                    (bool) $prospect->wa_priority => 'Orang ini prospek PRIORITAS (belum pernah bertemu langsung). Mulai dengan salam waktu, sapa nama_pengelola '
+                        .'kalau ada (pakai Pak/Bu hanya kalau jelas dari namanya, kalau ragu pakai Kak; tanpa nama cukup Kak), lalu perkenalkan diri dengan pola '
+                        .'"perkenalkan saya dari aplikasi bizbos, solusi untuk mengelola tempat kursus", lalu selesai tanpa pertanyaan (tunggu mereka membalas). '
+                        .'Bahasa sopan, sedikit formal, hangat; satu kalimat. Jangan bilang pernah berkunjung atau sudah kenal, '
+                        .'jangan tanya apakah benar dengan usaha ini.',
                     $prospect->source === 'referral' => 'Orang ini PENGELOLA yang kontaknya diberikan oleh admin/staf tempat kursusnya. Mulai dengan salam waktu, '
                         .'sapa namanya kalau ada, sebut dari tim bizbos dan bahwa kontaknya didapat dari admin nama_usaha, lalu satu kalimat maksud '
                         .'(aplikasi untuk membantu mengelola jadwal, absensi, dan tagihan SPP; ada free trial 30 hari) dan tanyakan apakah berkenan '
@@ -475,7 +568,7 @@ class ProspectGreeter
                 }
                 .' Balas hanya isi pesannya.',
                 json_encode(['salam_waktu' => $greeting, 'nama_usaha' => $name, 'kategori' => $prospect->category, 'kota' => $prospect->city]
-                    + ($prospect->source === 'referral' ? ['nama_pengelola' => $prospect->owner_name] : []), JSON_UNESCAPED_UNICODE),
+                    + ($prospect->source === 'referral' || $prospect->wa_priority ? ['nama_pengelola' => $prospect->owner_name] : []), JSON_UNESCAPED_UNICODE),
                 120,
             ));
             $text = trim($text, " \t\n\r\0\x0B\"“”'");
@@ -488,7 +581,8 @@ class ProspectGreeter
         }
 
         $templates = match (true) {
-            (bool) $prospect->wa_priority => ["{$greeting} Kak 😊 Ini dari tim bizbos yang kemarin mampir ke {$name}. Apa kabar Kak?"],
+            (bool) $prospect->wa_priority => ["{$greeting} ".$this->callName($prospect->owner_name).', perkenalkan saya dari aplikasi bizbos, '
+                .'solusi untuk mengelola tempat kursus 🙏'],
             $prospect->source === 'referral' => ["{$greeting}".($prospect->owner_name ? " {$prospect->owner_name}" : ' Kak').", saya dari tim bizbos 🙏 "
                 ."Kontak Bapak/Ibu kami dapat dari admin {$name}. Kami ingin menawarkan aplikasi untuk membantu mengelola jadwal, absensi, dan tagihan SPP, "
                 ."dan saat ini sedang ada free trial 30 hari. Apakah berkenan saya jelaskan singkat?"],
@@ -497,6 +591,18 @@ class ProspectGreeter
         };
 
         return $templates[array_rand($templates)];
+    }
+
+    /** "Kak Irwan" / "Pak Irwan" (kalau sudah tertulis Pak/Bu) / "Kak" (tanpa nama). */
+    private function callName(?string $owner): string
+    {
+        $owner = trim((string) $owner);
+
+        return match (true) {
+            $owner === '' => 'Kak',
+            (bool) preg_match('/^(pak|bapak|bu|ibu|kak|mas|mbak)\b/iu', $owner) => $owner,
+            default => 'Kak '.$owner,
+        };
     }
 
     private function timeGreeting(): string

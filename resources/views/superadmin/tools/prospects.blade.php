@@ -424,7 +424,7 @@
                 onsubmit="const ids = [...document.querySelectorAll('.prospect-check:checked')].map(c => c.value); if (! ids.length) { alert('Centang dulu prospeknya.'); return false; } this.querySelectorAll('input[name=&quot;ids[]&quot;]').forEach(i => i.remove()); ids.forEach(id => { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'ids[]'; i.value = id; this.appendChild(i); }); return true;">
                 @csrf
                 <button type="submit" name="action" value="queue" class="btn btn-sm btn-outline-success"><i class="ri-whatsapp-line"></i> Sapa lewat WhatsApp</button>
-                <button type="submit" name="action" value="priority" class="btn btn-sm btn-outline-warning" title="Untuk kenalan yang sudah dikunjungi: disapa paling dulu, dengan sapaan akrab"><i class="ri-star-line"></i> Sapa duluan (kenalan)</button>
+                <button type="submit" name="action" value="priority" class="btn btn-sm btn-outline-warning" title="Disapa paling dulu dengan sapaan perkenalan yang hangat (menyebut nama pengelola kalau ada)"><i class="ri-star-line"></i> Sapa duluan (prioritas)</button>
                 <button type="submit" name="action" value="manual" class="btn btn-sm btn-outline-secondary">Sudah disapa (manual)</button>
                 <button type="submit" name="action" value="exclude" class="btn btn-sm btn-outline-secondary">Jangan disapa</button>
                 <button type="submit" name="action" value="include" class="btn btn-sm btn-outline-secondary">Boleh disapa lagi</button>

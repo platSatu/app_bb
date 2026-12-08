@@ -111,3 +111,36 @@ it('tidak menyebut AI tanpa ditanya, dan orang yang mencari seseorang diberi jal
     expect($brain->stable($setting))->toContain('Kalau tidak ditanya, jangan menyebut dirimu AI')
         ->and($brain->dynamic($setting, ['channel' => 'WhatsApp', 'kind' => 'dm']))->toContain('mencari orang tertentu', '[ADMIN]');
 });
+
+it('sapaan prospek prioritas: perkenalan hangat, tanpa mengaku pernah berkunjung', function () {
+    $greeter = app(ProspectGreeter::class);
+    $prospect = referralSource(['wa_priority' => true, 'owner_name' => 'Pak Irwan']);
+
+    // Tanpa penyedia AI di test, kalimat cadangan yang dipakai.
+    $text = (fn () => $this->compose($prospect, false))->call($greeter);
+
+    expect($text)->toContain('Pak Irwan, perkenalkan saya dari aplikasi bizbos')
+        ->not->toContain('mampir')->not->toContain('berkunjung')->not->toContain('?');
+});
+
+it('"nanti saya pertimbangkan": penanda dibaca, tanggal tindak lanjut 3 hari kerja pukul 10.00, masukan ikut terbaca', function () {
+    $client = Mockery::mock(\App\Services\Ai\AiClient::class);
+    $client->shouldReceive('chatCached')->andReturn('Baik Pak, terima kasih atas masukannya 🙏 [MASUKAN: biaya belum masuk anggaran] [MENOLAK]',
+        'Baik Pak, silakan dipertimbangkan. Beberapa hari lagi saya hubungi kembali 🙏 [PERTIMBANGKAN: 2027-01-20]');
+    $brain = Mockery::mock(BizbosBrain::class, [app(\App\Services\Agent\BizbosKnowledge::class)])->makePartial();
+    $brain->shouldReceive('client')->andReturn($client);
+    $context = ['channel' => 'WhatsApp', 'kind' => 'dm', 'prospect' => ['name' => 'Bimbel Cerdas']];
+
+    $survey = $brain->answer([['role' => 'user', 'content' => 'biayanya belum masuk anggaran']], $context);
+    $later = $brain->answer([['role' => 'user', 'content' => 'nanti saya pertimbangkan dulu ya, minggu depan saja']], $context);
+
+    expect($survey['feedback'])->toBe('biaya belum masuk anggaran')->and($survey['declined'])->toBeTrue()
+        ->and($survey['text'])->not->toContain('[MASUKAN')
+        ->and($later['consider'])->toBeTrue()->and($later['recheck_on'])->toBe('2027-01-20')
+        ->and($later['text'])->not->toContain('[PERTIMBANGKAN');
+
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2027-01-08 14:00')); // Jumat
+    $at = (fn () => $this->recheckAt(null))->call(app(WhatsAppAgent::class));
+
+    expect($at->format('Y-m-d H:i'))->toBe('2027-01-13 10:00'); // Rabu: 3 hari kerja, lewati Sabtu-Minggu
+});

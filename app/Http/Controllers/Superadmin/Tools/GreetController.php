@@ -82,7 +82,7 @@ class GreetController extends Controller
             'priority' => (function () use ($ids) {
                 $result = $this->greeter->queue($ids, priority: true);
 
-                return $result['queued'].' kenalan disapa paling dulu (antrean prioritas).'
+                return $result['queued'].' prospek prioritas disapa paling dulu.'
                     .($result['skipped'] ? ' '.$result['skipped'].' dilewati (bukan status Baru, sudah pernah disapa, atau "Jangan disapa").' : '');
             })(),
             'unqueue' => $this->greeter->unqueue($ids).' prospek dikeluarkan dari antrean.',

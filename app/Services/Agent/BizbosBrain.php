@@ -26,6 +26,12 @@ class BizbosBrain
     /** Obrolan sudah selesai (lawan bicara hanya menutup: "makasih", "ok", "siap", 👍): tidak perlu dibalas. */
     public const SILENT = '[DIAM]';
 
+    /** "[PERTIMBANGKAN]" atau "[PERTIMBANGKAN: 2027-01-15]": prospek masih menimbang, ditindaklanjuti sekali (default 3 hari kerja). */
+    private const CONSIDER = '/\[PERTIMBANGKAN(?::\s*(\d{4}-\d{2}-\d{2}))?\]/u';
+
+    /** "[MASUKAN: harga belum cocok]" = alasan/pertimbangan prospek (survei), dicatat di catatan prospek. */
+    private const FEEDBACK = '/\[MASUKAN:\s*([^\]]{2,300})\]/u';
+
     /** "[PJ: Bu Maria, owner]" = orang yang disebut sebagai penentu/penanggung jawab; dicatat di prospek. */
     private const CONTACT = '/\[PJ:\s*([^\]]{2,120})\]/u';
 
@@ -58,11 +64,12 @@ class BizbosBrain
      * $context['prospect'] (opsional): nama, kategori, kota, segmen prospek yang disapa agent -> aturan sales ditambahkan
      * (segmen "Mitra ..." = ajakan kerja sama referral, bukan penawaran bizbos).
      *
-     * @return array{text: ?string, handoff: bool, interested: bool, declined: bool, silent: bool, contact: ?string}
+     * @return array{text: ?string, handoff: bool, interested: bool, declined: bool, silent: bool, contact: ?string, consider: bool, recheck_on: ?string, feedback: ?string}
      */
     public function answer(array $history, array $context, int $maxChars = 1000): array
     {
-        $none = ['text' => null, 'handoff' => false, 'interested' => false, 'declined' => false, 'silent' => false, 'contact' => null];
+        $none = ['text' => null, 'handoff' => false, 'interested' => false, 'declined' => false, 'silent' => false, 'contact' => null,
+            'consider' => false, 'recheck_on' => null, 'feedback' => null];
 
         if ($history === []) {
             return $none;
@@ -72,8 +79,11 @@ class BizbosBrain
         $answer = $this->client($setting)->chatCached($this->stable($setting), $this->dynamic($setting, $context), $history, 500);
         $answer = trim(preg_replace('/^["“]|["”]$/u', '', trim($answer)));
         $contact = preg_match(self::CONTACT, $answer, $found) ? trim(strip_tags($found[1])) : null;
-        $flags = ['interested' => str_contains($answer, self::INTERESTED), 'declined' => str_contains($answer, self::DECLINED), 'contact' => $contact];
-        $text = trim(preg_replace(self::CONTACT, '', str_replace([self::INTERESTED, self::DECLINED, self::SILENT], '', $answer)));
+        $consider = preg_match(self::CONSIDER, $answer, $considered) === 1;
+        $feedback = preg_match(self::FEEDBACK, $answer, $said) ? trim(strip_tags($said[1])) : null;
+        $flags = ['interested' => str_contains($answer, self::INTERESTED), 'declined' => str_contains($answer, self::DECLINED), 'contact' => $contact,
+            'consider' => $consider, 'recheck_on' => $consider && ! empty($considered[1]) ? $considered[1] : null, 'feedback' => $feedback];
+        $text = trim(preg_replace([self::CONTACT, self::CONSIDER, self::FEEDBACK], '', str_replace([self::INTERESTED, self::DECLINED, self::SILENT], '', $answer)));
 
         if (str_contains($answer, self::SILENT)) {
             return ['silent' => true] + $flags + $none;
@@ -200,7 +210,9 @@ class BizbosBrain
 
         return "\n\nKONTEKS: ini calon pelanggan (tempat kursus) yang kamu sapa lebih dulu lewat WhatsApp. Ikuti ARAHAN GAYA DARI ADMIN di atas "
             ."untuk cara bicara, alur, dan kapan berhenti.\n{$lines}\n"
-            .(! empty($prospect['known']) ? "- Mereka KENALAN: tim bizbos sudah pernah berkunjung ke usahanya; ngobrol akrab, tidak perlu memastikan nomor.\n" : '')
+            .(! empty($prospect['known']) ? "- Mereka prospek PRIORITAS yang sudah disapa dengan perkenalan bizbos (belum pernah bertemu langsung, jangan bilang pernah "
+                ."berkunjung). Tidak perlu memastikan nomor dan jangan bertanya harus ke siapa di awal: langsung kenali kebutuhannya (bagian yang paling "
+                ."menyita waktu), hubungkan dengan satu solusi, tawarkan trial gratis 30 hari. Tanyakan pengelola hanya kalau mereka bilang bukan pemiliknya.\n" : '')
             .(! empty($prospect['welcome']) ? "- Pesan terakhir mereka adalah sambutan otomatis dari sistem mereka, bukan diketik orangnya.\n" : '')
             .(! empty($prospect['referral']) ? "- Orang ini PENGELOLA yang ditunjuk admin/staf tempat kursusnya: jangan tanya lagi harus ke siapa. "
                 ."Langsung bantu: kenali kebutuhannya, tawarkan trial gratis 30 hari atau demo singkat.\n" : '')
@@ -210,7 +222,19 @@ class BizbosBrain
             ."- [PJ: nama, peran, nomor bila ada] kalau mereka menyebut atau mengirim kontak pemilik/pengelola, atau orangnya sendiri mengaku pemilik/pengelola.\n"
             ."- ".self::INTERESTED." kalau orangnya sendiri jelas tertarik pada bizbos (mau coba, minta link, minta demo, serius tanya harga).\n"
             ."- ".self::DECLINED." kalau kamu menutup obrolan karena: tidak tertarik, minta tidak dihubungi, sudah punya sistem/LMS sendiri, "
-            ."cabang waralaba yang diatur pusat, atau ternyata bukan tempat kursus.\n";
+            ."cabang waralaba yang diatur pusat, atau ternyata bukan tempat kursus.\n"
+            ."- [PERTIMBANGKAN] kalau mereka bilang masih akan mempertimbangkan atau nanti dulu (bukan menolak). Balas: terima dengan baik dan sampaikan "
+            ."bahwa beberapa hari lagi kamu akan menghubungi kembali, tanpa pertanyaan. Kalau mereka menyebut waktu sendiri (mis. minggu depan), tulis "
+            ."[PERTIMBANGKAN: YYYY-MM-DD] dengan tanggal itu.\n"
+            ."- [MASUKAN: ringkasan singkat] kalau mereka menyampaikan alasan, kendala, atau pertimbangan mereka.\n\n"
+            ."TINDAK LANJUT: kalau pesan terakhirmu menanyakan apakah mereka sudah sempat mempertimbangkan bizbos:\n"
+            ."- Jadi atau mau mencoba: berterima kasih, berikan link daftar ".route('register').", sampaikan tim bizbos siap membantu memasukkan data murid "
+            ."dan menyiapkan jadwal pertama, lalu tulis ".self::INTERESTED.".\n"
+            ."- Masih ada kendala atau ragu: tanyakan dengan sopan kendalanya di bagian mana (biaya, waktu memindahkan data, fitur, atau persetujuan pihak lain), "
+            ."lalu tanggapi kendala itu dengan satu jalan keluar.\n"
+            ."- Belum jadi atau tidak dulu: berterima kasih, lalu tanyakan dengan sopan apa yang menjadi pertimbangannya karena masukannya akan disampaikan "
+            ."kepada manajemen bizbos untuk perbaikan layanan. Setelah mereka menjawab, berterima kasih, tutup dengan hangat, lalu tulis [MASUKAN: ...] dan "
+            .self::DECLINED.". Kalau mereka tidak mau menjawab, cukup tutup dengan hangat dan tulis ".self::DECLINED.".\n";
     }
 
     /** Bagian yang berubah per pesan (tidak di-cache): channel & tanggal. */

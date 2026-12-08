@@ -227,12 +227,39 @@ class WhatsAppAgent
             $referral = $number;
         }
 
+        // "Nanti saya pertimbangkan": ditindaklanjuti sekali oleh ProspectGreeter (default 3 hari kerja pukul 10.00, atau tanggal yang mereka sebut).
+        // Obrolan yang berlanjut (bukan sekadar "ok") membatalkan jadwal itu, supaya tidak menyapa orang yang sudah menjawab.
+        if ($result['consider'] ?? false) {
+            $changes['wa_recheck_at'] = $this->recheckAt($result['recheck_on'] ?? null);
+            $changes['wa_note'] = 'Sedang mempertimbangkan, ditindaklanjuti '.$changes['wa_recheck_at']->format('d/m H:i');
+        } elseif ($prospect->wa_recheck_at && ! $result['silent']) {
+            $changes['wa_recheck_at'] = null;
+        }
+
+        // Jawaban survei ("apa yang menjadi pertimbangannya"): catatan internal di prospek.
+        if (filled($result['feedback'] ?? null)) {
+            $changes['notes'] = mb_substr(trim((($changes['notes'] ?? $prospect->notes) ? ($changes['notes'] ?? $prospect->notes)."\n" : '')
+                .'Masukan prospek ('.now()->format('d/m').'): '.$result['feedback']), 0, 2000);
+        }
+
         $prospect->forceFill($changes)->save();
 
         // Nomor pengelola yang diberikan: disapa agent dengan sapaan rujukan (diambil lebih dulu dari antrean biasa).
         if ($referral) {
             $this->prospects->queueReferral($prospect, (string) $result['contact'], $referral);
         }
+    }
+
+    /** Waktu tindak lanjut: tanggal yang mereka sebut (1-30 hari ke depan) atau 3 hari kerja lagi, selalu pukul 10.00. */
+    private function recheckAt(?string $date): \Illuminate\Support\Carbon
+    {
+        try {
+            $asked = $date ? \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $date)->setTime(10, 0) : null;
+        } catch (Throwable) {
+            $asked = null;
+        }
+
+        return $asked && $asked->gt(now()) && $asked->lte(now()->addDays(30)) ? $asked : now()->addWeekdays(3)->setTime(10, 0);
     }
 
     /** Nomor HP pengelola: dari teks [PJ: ...] atau dari kartu kontak yang dikirim di chat ini (7 hari terakhir). */

@@ -51,8 +51,8 @@ it('konteks prospek hanya data & penanda; gaya dan alur ikut Arahan gaya admin',
     expect($stranger)->toContain('ARAHAN GAYA DARI ADMIN', 'Sekolah musik', 'Google Maps', 'Bu Rina', '[PJ:', BizbosBrain::INTERESTED,
         BizbosBrain::DECLINED, 'kartu kontak')
         ->not->toContain('Balasan kedua', 'SETIAP balasan harus diakhiri')
-        ->and($known)->toContain('KENALAN')
-        ->and($stranger)->not->toContain('KENALAN')
+        ->and($known)->toContain('PRIORITAS')->not->toContain('pernah berkunjung ke usahanya')
+        ->and($stranger)->not->toContain('PRIORITAS')
         // Aturan diam berlaku untuk semua chat (juga prospek yang sudah menolak), bukan hanya konteks prospek.
         ->and($brain->stable($setting))->toContain(BizbosBrain::SILENT, 'baik kak');
 });
