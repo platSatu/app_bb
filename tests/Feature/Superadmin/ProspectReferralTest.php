@@ -144,3 +144,33 @@ it('"nanti saya pertimbangkan": penanda dibaca, tanggal tindak lanjut 3 hari ker
 
     expect($at->format('Y-m-d H:i'))->toBe('2027-01-13 10:00'); // Rabu: 3 hari kerja, lewati Sabtu-Minggu
 });
+
+it('penyaring kata: hanya keamanan & hukum yang langsung ke admin', function (string $text, bool $toAdmin) {
+    expect(WhatsAppAgent::isSensitive($text))->toBe($toAdmin);
+})->with([
+    'raport / laporan perkembangan' => ['boleh dijelaskan laporan perkembangan belajar murid?', false],
+    'batal les' => ['kalau batal les bagaimana ya kak', false],
+    'kursus hukum' => ['ini les privat hukum', false],
+    'kecewa' => ['saya agak kecewa, tagihannya belum terkirim', false],
+    'lapor polisi' => ['saya mau lapor polisi', true],
+    'melaporkan' => ['akan saya laporkan', true],
+    'refund' => ['saya minta refund', true],
+    'otp' => ['kode OTP nya berapa', true],
+    'rekening' => ['ini nomor rekening saya', true],
+]);
+
+it('info yang belum ada: tetap dijawab dan dicatat untuk dikonfirmasi, tidak diserahkan ke admin', function () {
+    $client = Mockery::mock(\App\Services\Ai\AiClient::class);
+    $client->shouldReceive('chatCached')->andReturn(
+        'Bisa, Kak, kelas privat dan grup bisa diatur. Untuk raport izin saya konfirmasikan dulu ke tim kami ya 🙏 [KONFIRMASI: fitur raport murid]'
+    );
+    $brain = Mockery::mock(BizbosBrain::class, [app(\App\Services\Agent\BizbosKnowledge::class)])->makePartial();
+    $brain->shouldReceive('client')->andReturn($client);
+
+    $result = $brain->answer([['role' => 'user', 'content' => 'ada kelas privat dan raport?']], ['channel' => 'WhatsApp', 'kind' => 'dm']);
+
+    expect($result['handoff'])->toBeFalse()
+        ->and($result['confirm'])->toBe('fitur raport murid')
+        ->and($result['text'])->toStartWith('Bisa, Kak')->not->toContain('[KONFIRMASI')
+        ->and($brain->stable(SocialInboxSetting::current()))->toContain('11. JAWAB JUJUR', 'jangan menjanjikan fitur atau tanggal rilis');
+});

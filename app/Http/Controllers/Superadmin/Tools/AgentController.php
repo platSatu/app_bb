@@ -93,7 +93,7 @@ class AgentController extends Controller
 
         return response()->json($result['handoff']
             ? ['handoff' => true, 'text' => ($result['text'] ? $result['text']."\n\n" : '').'(Lalu diserahkan ke admin: infonya belum ada di basis pengetahuan, atau topiknya perlu manusia.)']
-            : ['handoff' => false, 'text' => $result['text']]);
+            : ['handoff' => false, 'text' => $result['text'].($result['confirm'] ? "\n\n(Dicatat di Belum terjawab untuk dikonfirmasi admin: ".$result['confirm'].')' : '')]);
     }
 
     public function storeNote(Request $request): RedirectResponse

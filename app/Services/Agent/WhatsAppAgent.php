@@ -40,7 +40,8 @@ class WhatsAppAgent
 
     public const HANDOFF_TEXT = 'Baik Kak, untuk yang ini saya sambungkan ke tim bizbos ya 🙏 Mohon ditunggu sebentar.';
 
-    private const SENSITIVE = '/\b(refund|uang\s*kembali|komplain|keluhan|kecewa|penipu\w*|tipu|ditipu|lapor\w*|polisi|pengacara|hukum|somasi|marah|batal\w*|hapus\s*akun|password|kata\s*sandi|otp|pin|rekening|ktp|nik)\b/iu';
+    // Hanya keamanan & hukum yang langsung ke admin. Komplain, "batal les", "laporan/raport", "kursus hukum" dibaca AI (aturan 7 & 11).
+    private const SENSITIVE = '/\b(refund|uang\s*kembali|penipu\w*|tipu|ditipu|(?:me|di)?lapor(?:kan|in)?|polisi|pengacara|somasi|hapus\s*akun|password|kata\s*sandi|otp|pin|rekening|ktp|nik)\b/iu';
 
     public function __construct(private readonly BizbosBrain $brain, private readonly WaGateway $wa, private readonly ProspectGreeter $prospects) {}
 
@@ -189,6 +190,11 @@ class WhatsAppAgent
                 $this->handoff($chat, $router, (string) $message->body, $result['text']);
 
                 return;
+            }
+
+            // Info yang belum ada di basis pengetahuan: obrolan tetap jalan, pertanyaannya dicatat di Belum terjawab untuk admin.
+            if (filled($result['confirm'])) {
+                $this->remember($chat, (string) $message->body);
             }
 
             if ($router->nudge($chat->refresh(), $result['text'])) {

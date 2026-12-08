@@ -26,7 +26,8 @@ class SocialAgent
     /** Gangguan sementara (AI error / batas per jam) dicoba ulang dulu, baru ditandai "Butuh admin". */
     private const MAX_RETRIES = 6;
 
-    private const SENSITIVE = '/\b(refund|uang\s*kembali|komplain|keluhan|kecewa|penipu\w*|tipu|ditipu|lapor\w*|polisi|pengacara|hukum|somasi|marah|batal\w*|hapus\s*akun|password|kata\s*sandi|otp|pin|rekening|transfer|ktp|nik)\b/iu';
+    // Sama dengan WhatsAppAgent: hanya keamanan & hukum yang langsung ke admin; sisanya dibaca AI.
+    private const SENSITIVE = '/\b(refund|uang\s*kembali|penipu\w*|tipu|ditipu|(?:me|di)?lapor(?:kan|in)?|polisi|pengacara|somasi|hapus\s*akun|password|kata\s*sandi|otp|pin|rekening|transfer|ktp|nik)\b/iu';
 
     public function __construct(private readonly SocialInbox $inbox, private readonly BizbosBrain $brain) {}
 
@@ -41,9 +42,11 @@ class SocialAgent
             'kind' => $thread->kind === SocialThread::KIND_DM ? 'dm' : 'comment',
         ], $limit);
 
-        if ($result['handoff']) {
+        if ($result['handoff'] || filled($result['confirm'])) {
             $this->rememberUnanswered($thread, $history);
+        }
 
+        if ($result['handoff']) {
             // Komentar publik: urusan akun/pembayaran tidak dibahas di depan umum, jadi diam seperti sebelumnya.
             if ($thread->kind !== SocialThread::KIND_DM) {
                 return null;
