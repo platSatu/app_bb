@@ -76,3 +76,30 @@ it('orang yang chat duluan dilayani sebagai CS, bukan ditanya siapa pemiliknya',
         ->and($prospect)->not->toContain('berperan sebagai CS')
         ->and($prospect)->toContain('calon pelanggan');
 });
+
+it('masalah saldo: minta maaf dan minta data dulu, tetap diserahkan ke admin', function () {
+    $client = Mockery::mock(\App\Services\Ai\AiClient::class);
+    $client->shouldReceive('chatCached')->andReturn(
+        'Mohon maaf atas kendalanya, Kak 🙏 Biasanya saldo masuk otomatis beberapa menit setelah pembayaran berhasil. '
+        .'Boleh dibantu kirimkan email akun, nominal, waktu bayar, dan bukti bayarnya? [ADMIN]'
+    );
+    $brain = Mockery::mock(BizbosBrain::class, [app(\App\Services\Agent\BizbosKnowledge::class)])->makePartial();
+    $brain->shouldReceive('client')->andReturn($client);
+
+    $result = $brain->answer([['role' => 'user', 'content' => 'saldo saya kenapa belum masuk']], ['channel' => 'WhatsApp', 'kind' => 'dm']);
+
+    expect($result['handoff'])->toBeTrue()
+        ->and($result['text'])->toStartWith('Mohon maaf atas kendalanya')
+        ->and($result['text'])->not->toContain('[ADMIN]');
+});
+
+it('penanda admin tanpa teks tetap memakai kalimat baku', function () {
+    $client = Mockery::mock(\App\Services\Ai\AiClient::class);
+    $client->shouldReceive('chatCached')->andReturn('[ADMIN]');
+    $brain = Mockery::mock(BizbosBrain::class, [app(\App\Services\Agent\BizbosKnowledge::class)])->makePartial();
+    $brain->shouldReceive('client')->andReturn($client);
+
+    $result = $brain->answer([['role' => 'user', 'content' => 'saya mau bicara dengan orang']], ['channel' => 'WhatsApp', 'kind' => 'dm']);
+
+    expect($result['handoff'])->toBeTrue()->and($result['text'])->toBeNull();
+});

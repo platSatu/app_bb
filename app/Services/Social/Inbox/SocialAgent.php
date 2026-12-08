@@ -43,6 +43,11 @@ class SocialAgent
 
         if ($result['handoff']) {
             $this->rememberUnanswered($thread, $history);
+
+            // Komentar publik: urusan akun/pembayaran tidak dibahas di depan umum, jadi diam seperti sebelumnya.
+            if ($thread->kind !== SocialThread::KIND_DM) {
+                return null;
+            }
         }
 
         return $result['text'];

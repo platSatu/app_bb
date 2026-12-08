@@ -186,7 +186,7 @@ class WhatsAppAgent
             }
 
             if ($result['handoff'] || $result['text'] === null) {
-                $this->handoff($chat, $router, (string) $message->body);
+                $this->handoff($chat, $router, (string) $message->body, $result['text']);
 
                 return;
             }
@@ -264,11 +264,12 @@ class WhatsAppAgent
         });
     }
 
-    private function handoff(WaChat $chat, BotRouter $router, string $question): void
+    /** Diserahkan ke admin: kirim balasan pendamping dari AI (minta maaf + data yang perlu dikirim) atau kalimat baku. */
+    private function handoff(WaChat $chat, BotRouter $router, string $question, ?string $text = null): void
     {
         $this->remember($chat, $question);
 
-        if ($router->nudge($chat, self::HANDOFF_TEXT)) {
+        if ($router->nudge($chat, filled($text) ? $text : self::HANDOFF_TEXT)) {
             $chat->forceFill(['bot_paused_until' => now()->addMinutes(self::HANDOFF_MINUTES)])->save();
         }
     }

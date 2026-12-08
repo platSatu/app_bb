@@ -92,7 +92,7 @@ class AgentController extends Controller
         }
 
         return response()->json($result['handoff']
-            ? ['handoff' => true, 'text' => 'AI akan menyerahkan pertanyaan ini ke admin (infonya belum ada di basis pengetahuan, atau topiknya perlu manusia).']
+            ? ['handoff' => true, 'text' => ($result['text'] ? $result['text']."\n\n" : '').'(Lalu diserahkan ke admin: infonya belum ada di basis pengetahuan, atau topiknya perlu manusia.)']
             : ['handoff' => false, 'text' => $result['text']]);
     }
 
