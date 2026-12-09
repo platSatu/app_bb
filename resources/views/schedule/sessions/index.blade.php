@@ -51,8 +51,8 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="col-6 col-md-2 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary flex-grow-1"><i class="ri-search-line"></i> Filter</button>
+                <div class="col-12 col-md-auto d-flex gap-2">
+                    <button type="submit" class="btn btn-primary flex-grow-1 text-nowrap"><i class="ri-search-line"></i> Filter</button>
                     @if (request()->hasAny(['date_from', 'date_to', 'teacher', 'room', 'status', 'routine', 'student']))
                         <a href="{{ url()->current() }}" class="btn btn-outline-danger" title="Kembali ke minggu ini"><i class="ri-close-line"></i></a>
                     @endif
