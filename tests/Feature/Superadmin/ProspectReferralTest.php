@@ -174,3 +174,26 @@ it('info yang belum ada: tetap dijawab dan dicatat untuk dikonfirmasi, tidak dis
         ->and($result['text'])->toStartWith('Bisa, Kak')->not->toContain('[KONFIRMASI')
         ->and($brain->stable(SocialInboxSetting::current()))->toContain('11. JAWAB JUJUR', 'jangan menjanjikan fitur atau tanggal rilis');
 });
+
+it('balasan penutup pendek tidak perlu dikirim ke AI', function (string $text, bool $closing) {
+    expect(WhatsAppAgent::isClosingAck($text))->toBe($closing);
+})->with([
+    ['Ok', true], ['oke kak 🙏', true], ['terima kasih banyak kak', true], ['👍', true], ['Siap', true],
+    ['ok tapi harganya berapa', false], ['boleh', false], ['kak', false], ['Ok ka. Ini di.install ya', false],
+]);
+
+it('nomor pengelola dengan spasi setelah +62 tetap terbaca', function () {
+    $prospect = referralSource();
+    $number = (fn () => $this->picNumber(new \App\Models\WaChat(), $prospect, 'Bapak Kris, pengelola, +62 817-7911-0011'))->call(app(WhatsAppAgent::class));
+
+    expect($number)->toBe('6281779110011');
+});
+
+it('aturan prospek yang tetap ikut di-cache, data prospek tetap per percakapan', function () {
+    $brain = app(BizbosBrain::class);
+    $setting = SocialInboxSetting::current();
+    $dynamic = $brain->dynamic($setting, ['channel' => 'WhatsApp', 'kind' => 'dm', 'prospect' => ['name' => 'Bimbel Cerdas']]);
+
+    expect($brain->stable($setting))->toContain('ATURAN PROSPEK', '[PERTIMBANGKAN]', 'TINDAK LANJUT')
+        ->and($dynamic)->toContain('Bimbel Cerdas', 'calon pelanggan')->not->toContain('TINDAK LANJUT');
+});

@@ -63,6 +63,17 @@ class WhatsAppAgent
             && preg_match_all('/(^|\n)[^\n:]{2,40}:\s*(?=\n|$)/u', $text) < 3;
     }
 
+        /** Balasan penutup pendek: "ok", "oke kak", "siap", "baik", "makasih", "terima kasih", emoji jempol/terima kasih. */
+    public static function isClosingAck(string $text): bool
+    {
+        $text = mb_strtolower(trim($text));
+
+        return $text !== '' && mb_strlen($text) <= 40
+            && preg_match('/^(?:(?:ok(?:e|ey|ay)?|sip+|siap|baik|noted|makasih|terima\s*kasih|trima\s*kasih|thanks?|thx)'
+                .'(?:\s+(?:kak|ka|kk|pak|bu|bapak|ibu|ya|yaa|juga|banyak))*[\s!.,~]*)?[\p{So}\p{Sk}\x{FE0F}\x{200D}\s]*$/u', $text) === 1
+            && preg_match('/ok|sip|siap|baik|noted|kasih|thank|thx|\p{So}/u', $text) === 1;
+    }
+
         public static function looksAutomated(string $text): bool
     {
         $text = mb_strtolower($text);
@@ -147,6 +158,16 @@ class WhatsAppAgent
 
             if ($automated && ! $welcome) {
                 return;
+            }
+
+            // "ok", "makasih", 👍 sesudah balasan kita yang tidak bertanya: obrolan memang selesai, tidak perlu memanggil AI (hemat token).
+            if (self::isClosingAck((string) $message->body)) {
+                $ours = WaMessage::where('chat_id', $chat->getKey())->where('from_me', true)->where('sent_at', '<', $message->sent_at)
+                    ->latest('sent_at')->value('body');
+
+                if ($ours !== null && ! str_contains((string) $ours, '?')) {
+                    return;
+                }
             }
 
             if (! $this->withinHourlyCap($setting)) {
@@ -271,7 +292,7 @@ class WhatsAppAgent
     /** Nomor HP pengelola: dari teks [PJ: ...] atau dari kartu kontak yang dikirim di chat ini (7 hari terakhir). */
     private function picNumber(WaChat $chat, \App\Models\Prospect $prospect, string $contact): ?string
     {
-        if (preg_match('/(?<!\d)((?:\+?62|0)8[\d\s\-]{7,16})/', $contact, $found) && ($number = Prospect::mobileNumber(preg_replace('/\D/', '', $found[1])))) {
+        if (preg_match('/(?<!\d)((?:\+?62[\s\-]?|0)8[\d\s\-]{7,16})/', $contact, $found) && ($number = Prospect::mobileNumber(preg_replace('/\D/', '', $found[1])))) {
             return $number !== $prospect->wa_number ? $number : null;
         }
 
@@ -384,7 +405,9 @@ class WhatsAppAgent
 
         foreach ($messages as $item) {
             $role = $item->from_me ? 'assistant' : 'user';
-            $content = $item->type === 'contact' ? self::contactCard($item) : mb_substr(trim((string) $item->body), 0, 1500);
+            // Pesan otomatis/menu mereka yang panjang cukup dibaca awalnya (hemat token); pesan biasa tetap utuh.
+            $content = $item->type === 'contact' ? self::contactCard($item)
+                : mb_substr(trim((string) $item->body), 0, ! $item->from_me && self::looksAutomated((string) $item->body) ? 300 : 1500);
 
             if ($content === '') {
                 continue;

@@ -79,7 +79,7 @@ class BizbosBrain
         }
 
         $setting = SocialInboxSetting::current();
-        $answer = $this->client($setting)->chatCached($this->stable($setting), $this->dynamic($setting, $context), $history, 500);
+        $answer = $this->client($setting)->chatCached($this->stable($setting), $this->dynamic($setting, $context), $history, 300);
         $answer = trim(preg_replace('/^["“]|["”]$/u', '', trim($answer)));
         $contact = preg_match(self::CONTACT, $answer, $found) ? trim(strip_tags($found[1])) : null;
         $consider = preg_match(self::CONSIDER, $answer, $considered) === 1;
@@ -174,6 +174,7 @@ class BizbosBrain
             ."(jangan diserahkan ke admin hanya karena ini). Saringan kalimat: jangan menjelekkan bizbos, jangan menjanjikan fitur atau tanggal rilis, "
             ."jangan membandingkan atau menjelekkan aplikasi lain, jangan membuka info internal (bug, kendala teknis, rencana pengembangan); pakai "
             ."kalimat positif (\"saat ini belum\", bukan \"tidak bisa\") dan tutup dengan langkah berikutnya (trial, demo, atau konfirmasi).\n\n"
+            .$this->prospectPlaybook()
             ."ARAHAN GAYA DARI ADMIN:\n".trim((string) ($setting->ai_instructions ?: SocialInboxSetting::DEFAULT_INSTRUCTIONS))."\n\n"
             ."BASIS PENGETAHUAN:\n".$knowledge;
     }
@@ -227,6 +228,16 @@ class BizbosBrain
             .(! empty($prospect['welcome']) ? "- Pesan terakhir mereka adalah sambutan otomatis dari sistem mereka, bukan diketik orangnya.\n" : '')
             .(! empty($prospect['referral']) ? "- Orang ini PENGELOLA yang ditunjuk admin/staf tempat kursusnya: jangan tanya lagi harus ke siapa. "
                 ."Langsung bantu: kenali kebutuhannya, tawarkan trial gratis 30 hari atau demo singkat.\n" : '')
+            ."- Penanda & tawaran: ikuti ATURAN PROSPEK di atas.\n";
+    }
+
+    /**
+     * Aturan tetap untuk percakapan prospek (penanda status, tawaran, tindak lanjut). Bagian dari stable() supaya ikut di-cache;
+     * prospectRules() hanya mengirim data prospek yang berubah per percakapan.
+     */
+    private function prospectPlaybook(): string
+    {
+        return "ATURAN PROSPEK (hanya berlaku kalau ada KONTEKS calon pelanggan di bawah):\n"
             ."- Tawaran resmi untuk yang berminat: ".self::OFFER."; link daftar ".route('register').". Jangan menjanjikan promo lain.\n"
             ."Pesan bertanda [kartu kontak: ...] adalah kontak yang mereka kirim (biasanya pengelola yang bisa dihubungi).\n\n"
             ."PENANDA (ditulis di akhir balasan, tidak terlihat oleh mereka):\n"
@@ -245,7 +256,7 @@ class BizbosBrain
             ."lalu tanggapi kendala itu dengan satu jalan keluar.\n"
             ."- Belum jadi atau tidak dulu: berterima kasih, lalu tanyakan dengan sopan apa yang menjadi pertimbangannya karena masukannya akan disampaikan "
             ."kepada manajemen bizbos untuk perbaikan layanan. Setelah mereka menjawab, berterima kasih, tutup dengan hangat, lalu tulis [MASUKAN: ...] dan "
-            .self::DECLINED.". Kalau mereka tidak mau menjawab, cukup tutup dengan hangat dan tulis ".self::DECLINED.".\n";
+            .self::DECLINED.". Kalau mereka tidak mau menjawab, cukup tutup dengan hangat dan tulis ".self::DECLINED.".\n\n";
     }
 
     /** Bagian yang berubah per pesan (tidak di-cache): channel & tanggal. */
