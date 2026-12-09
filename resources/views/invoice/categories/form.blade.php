@@ -98,7 +98,7 @@
                         <label for="reminder_after" class="form-label">Pengingat setelah jatuh tempo (hari)</label>
                         <input type="text" id="reminder_after" name="reminder_after" class="form-control @error('reminder_after') is-invalid @enderror @error('reminder_after.*') is-invalid @enderror"
                             value="{{ implode(', ', (array) old('reminder_after', array_map('abs', array_filter($item->reminder_days ?? [], fn ($d) => $d < 0)))) }}" placeholder="mis. 1, 3, 7">
-                        <div class="form-text">Untuk tagihan yang belum dibayar. Kosongkan kalau tidak perlu. Maksimal 5.</div>
+                        <div class="form-text">Hanya berlaku kalau kategori ini memakai denda: tanpa denda, link tagihan ditutup setelah jatuh tempo. Kosongkan kalau tidak perlu. Maksimal 5.</div>
                         @error('reminder_after') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         @error('reminder_after.*') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>

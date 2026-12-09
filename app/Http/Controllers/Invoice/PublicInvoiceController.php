@@ -95,6 +95,21 @@ class PublicInvoiceController extends Controller
         return response()->json(['status' => $invoice->refresh()->status])->withHeaders($this->headers());
     }
 
+    /** Invoice PDF untuk disimpan: hanya yang sudah lunas. Kuncinya sama dengan halaman bayar (token rahasia). */
+    public function pdf(string $token): Response
+    {
+        $invoice = $this->find($token);
+        abort_unless($invoice->isPaid(), 404);
+
+        $logo = $invoice->company?->logo && \Illuminate\Support\Facades\Storage::disk('public')->exists($invoice->company->logo)
+            ? 'data:'.\Illuminate\Support\Facades\Storage::disk('public')->mimeType($invoice->company->logo).';base64,'
+                .base64_encode(\Illuminate\Support\Facades\Storage::disk('public')->get($invoice->company->logo))
+            : null;
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('invoice.public.pdf', ['invoice' => $invoice, 'logo' => $logo])
+            ->setPaper('a4')->download('invoice-'.$invoice->number.'.pdf')->withHeaders(['Cache-Control' => 'no-store, private', 'X-Robots-Tag' => 'noindex, nofollow']);
+    }
+
     private function find(string $token): Invoice
     {
         abort_unless(strlen($token) === 48, 404);

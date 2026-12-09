@@ -18,6 +18,7 @@ Route::controller(PublicInvoiceController::class)->middleware('public.app:invoic
     Route::post('checkout', 'checkout')->middleware('throttle:10,1')->name('.checkout');
     Route::get('return', 'returned')->middleware('throttle:30,1')->name('.return');
     Route::get('status', 'status')->middleware('throttle:30,1')->name('.status');
+    Route::get('pdf', 'pdf')->middleware('throttle:10,1')->name('.pdf');
 });
 
 // Owner. Data selalu dibatasi ke branch miliknya lewat accessibleBy().

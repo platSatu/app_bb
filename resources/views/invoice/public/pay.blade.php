@@ -11,6 +11,8 @@
     $final = ! $invoice->isUnpaid();
     $total = $invoice->isPaid() ? $invoice->paid_amount : $invoice->totalDue();
     $returnBack = array_filter(['token' => $invoice->token, 'returned' => 1, 'popup' => $origin ? 1 : null, 'origin' => $origin]);
+    // Link berlaku sampai: batas dari penagih (API), atau akhir hari jatuh tempo kalau tanpa denda (lewat itu link ditutup).
+    $validUntil = $invoice->expires_at ?? ($invoice->due_date && ! $invoice->chargesLateFee() ? $invoice->due_date->copy()->endOfDay() : null);
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -18,7 +20,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="robots" content="noindex,nofollow">
-    <meta name="theme-color" content="#0f172a">
+    <meta name="theme-color" content="#fff1f3">
     <title>Pembayaran {{ $invoice->number }} · {{ $company?->name ?? 'bizbos' }}</title>
     <link rel="shortcut icon" href="{{ asset('be') }}/assets/images/favicon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -34,44 +36,50 @@
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg: #eef0f3; --card: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --soft: #f8fafc;
-            --accent: #e11d48; --accent-ink: #ffffff; --accent-soft: #fff1f3;
+            /* Merah bizbos + turunannya (rose, coral, peach): cerah tapi lembut. */
+            --bg: #fff8f9; --card: #ffffff; --ink: #1f1235; --muted: #6b6478; --line: #f6e3e7; --soft: #fffafb;
+            --accent: #e11d48; --accent-2: #fb7185; --accent-ink: #ffffff; --accent-soft: #fff1f3; --peach: #fff4ec;
             --ok: #059669; --ok-soft: #ecfdf5; --warn: #b45309; --warn-soft: #fffbeb; --bad: #dc2626; --bad-soft: #fef2f2;
+            --radius: 18px; --shadow: 0 14px 40px -18px rgba(225, 29, 72, .35);
         }
-        * { box-sizing: border-box; border-radius: 0; }
+        * { box-sizing: border-box; }
         html, body { margin: 0; }
         body {
-            min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink);
+            min-height: 100vh; min-height: 100dvh; color: var(--ink);
+            background: radial-gradient(1200px 380px at 50% -120px, #ffe1e7 0%, rgba(255, 225, 231, 0) 70%), var(--bg);
             display: flex; flex-direction: column;
             font: 15px/1.5 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
             -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
         }
-        .top { background: var(--ink); color: #fff; }
+        .top { background: transparent; color: var(--ink); }
         .top-in, .wrap { max-width: 480px; margin: 0 auto; padding: 0 16px; }
         .top-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 60px; }
         .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-        .brand img { height: 30px; width: auto; max-width: 110px; object-fit: contain; background: #fff; padding: 3px; }
-        .brand-mark { width: 30px; height: 30px; background: var(--accent); display: grid; place-items: center; font-weight: 800; }
+        .brand img { height: 34px; width: auto; max-width: 120px; object-fit: contain; border-radius: 10px; background: #fff; padding: 3px; box-shadow: 0 2px 8px rgba(31, 18, 53, .08); }
+        .brand-mark { width: 34px; height: 34px; border-radius: 10px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); display: grid; place-items: center; font-weight: 800; }
         .brand b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .secure { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; white-space: nowrap; }
+        .secure { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: #a39cae; white-space: nowrap; }
         /* Kartu pembayaran berada di tengah layar (vertikal & horizontal); kalau lebih tinggi dari layar, mengalir biasa. */
         .wrap { flex: 1 0 auto; width: 100%; display: flex; flex-direction: column; justify-content: center; padding-top: 24px; padding-bottom: 32px; }
 
-        .card { background: var(--card); border: 1px solid var(--line); }
-        .hero { position: relative; padding: 22px 20px 20px; border-left: 4px solid var(--accent); }
-        .hero.ok { border-left-color: var(--ok); } .hero.muted { border-left-color: #94a3b8; } .hero.bad { border-left-color: var(--bad); }
-        .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+        .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+        .hero { position: relative; padding: 22px 20px 20px; background: linear-gradient(135deg, var(--accent-soft) 0%, var(--peach) 100%); }
+        .hero.ok { background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%); } .hero.muted { background: var(--soft); } .hero.bad { background: var(--bad-soft); }
+        .eyebrow { font-size: 12.5px; font-weight: 600; color: var(--muted); } .eyebrow b { color: var(--ink); }
+        .for { font-size: 14px; font-weight: 600; margin-top: 2px; }
         .amount { font-size: 34px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; margin: 6px 0 2px; }
         .inv { font-size: 13px; color: var(--muted); }
         .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
-        .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; background: var(--soft); border: 1px solid var(--line); }
+        .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; font-size: 12.5px; font-weight: 600; background: rgba(255, 255, 255, .85); border: 1px solid var(--line); border-radius: 999px; }
+        .chip.valid { color: var(--accent); border-color: #fecdd6; }
         .chip.timer { background: var(--ink); color: #fff; border-color: var(--ink); }
         .chip.timer.urgent { background: var(--accent); border-color: var(--accent); }
         .chip.warn { background: var(--warn-soft); color: var(--warn); border-color: #fde68a; }
         .chip.bad { background: var(--bad-soft); color: var(--bad); border-color: #fecaca; }
 
         .state { display: flex; gap: 14px; align-items: flex-start; }
-        .state-ico { flex: 0 0 44px; height: 44px; display: grid; place-items: center; }
+        .state-ico { flex: 0 0 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; }
+        .state-ico.ok { box-shadow: 0 0 0 6px rgba(5, 150, 105, .08); }
         .state-ico.ok { background: var(--ok-soft); color: var(--ok); }
         .state-ico.bad { background: var(--bad-soft); color: var(--bad); }
         .state-ico.muted { background: var(--soft); color: var(--muted); }
@@ -83,42 +91,45 @@
         .row span:first-child { color: var(--muted); }
         .row span:last-child { text-align: right; font-weight: 600; white-space: nowrap; }
         .row.desc span:first-child { color: var(--ink); }
-        .row.total { background: var(--soft); font-size: 15px; }
+        .row.total { background: var(--soft); font-size: 15px; border-bottom: 0; }
         .row.total span { color: var(--ink) !important; font-weight: 800 !important; }
 
         .actions { padding: 18px 20px 20px; }
         .btn {
             display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 54px; padding: 14px 18px;
-            border: 0; cursor: pointer; text-decoration: none; font: inherit; font-weight: 700; font-size: 16px;
-            background: var(--accent); color: var(--accent-ink); transition: filter .15s, transform .05s;
+            border: 0; border-radius: 14px; cursor: pointer; text-decoration: none; font: inherit; font-weight: 700; font-size: 16px;
+            background: linear-gradient(135deg, var(--accent), #f43f5e); color: var(--accent-ink); box-shadow: 0 10px 22px -12px rgba(225, 29, 72, .8);
+            transition: filter .15s, transform .05s;
         }
         .btn:hover { filter: brightness(.94); } .btn:active { transform: translateY(1px); }
         .btn[disabled] { opacity: .7; cursor: progress; }
         .btn.dark { background: var(--ink); }
-        .btn.ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--ink); min-height: 48px; font-size: 15px; }
+        .btn.ghost { background: #fff; color: var(--accent); border: 1.5px solid #fecdd6; box-shadow: none; min-height: 48px; font-size: 15px; }
         .btn + .btn, .btn + .link { margin-top: 10px; }
         .link { display: block; text-align: center; color: var(--accent); font-weight: 600; font-size: 14px; text-decoration: none; padding: 8px; }
         .link:hover { text-decoration: underline; }
         .methods { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 14px; }
-        .methods span { font-size: 11.5px; font-weight: 700; letter-spacing: .03em; color: var(--muted); border: 1px solid var(--line); padding: 4px 8px; background: #fff; }
+        .methods span { font-size: 11px; font-weight: 700; letter-spacing: .03em; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; background: #fff; }
         .note { font-size: 12.5px; color: var(--muted); text-align: center; margin-top: 10px; }
 
-        .alert { display: flex; gap: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 13.5px; border: 1px solid; }
+        .alert { display: flex; gap: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 13.5px; border: 1px solid; border-radius: 14px; }
         .alert.bad { background: var(--bad-soft); color: #991b1b; border-color: #fecaca; }
         .alert.warn { background: var(--warn-soft); color: #92400e; border-color: #fde68a; }
         .alert svg { flex: 0 0 18px; margin-top: 1px; }
 
-        .foot { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; font-size: 12.5px; color: var(--muted); text-align: center; }
+        .foot { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; font-size: 12px; color: #a39cae; text-align: center; }
         .foot b { color: var(--ink); }
 
         /* Layar transisi ke Duitku: langsung tampil, tidak menunggu apa pun. */
-        .handoff { position: fixed; inset: 0; z-index: 10; background: rgba(238, 240, 243, .96); display: none; align-items: center; justify-content: center; padding: 24px; }
+        .handoff { position: fixed; inset: 0; z-index: 10; background: rgba(255, 248, 249, .96); display: none; align-items: center; justify-content: center; padding: 24px; }
         .handoff.on { display: flex; }
-        .handoff-box { width: 100%; max-width: 360px; background: #fff; border: 1px solid var(--line); padding: 26px 22px; text-align: center; }
+        .handoff-box { width: 100%; max-width: 360px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 26px 22px; text-align: center; }
+        .handoff-who { margin: 14px 0 0; padding: 12px; border-radius: 12px; background: var(--accent-soft); font-size: 13.5px; }
+        .handoff-who b { display: inline; font-size: inherit; margin: 0; }
         .handoff-box b { display: block; font-size: 17px; margin-bottom: 4px; }
         .handoff-box p { margin: 0; color: var(--muted); font-size: 13.5px; }
-        .bar { height: 4px; background: var(--line); overflow: hidden; margin: 18px 0 14px; }
-        .bar i { display: block; height: 100%; width: 40%; background: var(--accent); animation: slide 1.1s ease-in-out infinite; }
+        .bar { height: 4px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 18px 0 14px; }
+        .bar i { display: block; height: 100%; width: 40%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); animation: slide 1.1s ease-in-out infinite; }
         @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
         @media (prefers-reduced-motion: reduce) { .bar i { animation: none; width: 100%; } }
         @media (max-width: 380px) { .amount { font-size: 29px; } .secure span { display: none; } }
@@ -137,7 +148,7 @@
             <b>{{ $company?->name ?? 'bizbos' }}</b>
         </div>
         <span class="secure">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
             <span>Pembayaran aman</span>
         </span>
     </div>
@@ -211,8 +222,9 @@
                 @break
             @default
                 <div class="hero">
-                    <div class="eyebrow">Total pembayaran</div>
+                    <div class="eyebrow">Tagihan untuk <b>{{ $invoice->customer_name }}</b></div>
                     <div class="amount">{{ $rp($total) }}</div>
+                    <div class="for">{{ $invoice->description }}</div>
                     <div class="inv">{{ $invoice->number }}</div>
                     <div class="chips">
                         @if ($deadline)
@@ -226,10 +238,10 @@
                         @elseif ($invoice->due_date)
                             <span class="chip">Jatuh tempo {{ $invoice->due_date->translatedFormat('d M Y') }}</span>
                         @endif
+                        @if ($validUntil?->isFuture() && ! $deadline)
+                            <span class="chip valid">Berlaku sampai {{ $validUntil->translatedFormat('d M Y, H.i') }}</span>
+                        @endif
                     </div>
-                    @if ($invoice->due_date && ! $invoice->expires_at && ! $invoice->chargesLateFee() && ! $invoice->isOverdue())
-                        <div class="note" style="text-align:left;margin-top:10px">Lewat tanggal jatuh tempo, link pembayaran ditutup.</div>
-                    @endif
                 </div>
         @endswitch
 
@@ -272,6 +284,10 @@
                     <div class="note">Denda setelah jatuh tempo: {{ $invoice->category->lateFeeSummary() }}.</div>
                 @endif
             @elseif ($invoice->isPaid())
+                <a href="{{ route('invoice.pay.pdf', $invoice->token) }}" class="btn ghost" download>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+                    <span>Unduh Invoice (PDF)</span>
+                </a>
                 {{-- Dibuka sebagai popup: tutup jendela ini (dimunculkan lewat JS). Selain itu: kembali ke website penagih. --}}
                 <button type="button" class="btn dark hidden" data-close>Selesai, tutup jendela ini</button>
                 <div class="note hidden" data-close-note>Jendela ini akan tertutup otomatis.</div>
@@ -293,6 +309,10 @@
     <div class="handoff-box">
         <b>Menyiapkan pembayaran…</b>
         <p>Anda akan diarahkan ke halaman pembayaran Duitku.</p>
+        <div class="handoff-who">
+            <div>Tagihan untuk <b>{{ $invoice->customer_name }}</b></div>
+            <div>{{ $invoice->description }} · <b>{{ $rp($total) }}</b></div>
+        </div>
         <div class="bar"><i></i></div>
         <p style="font-size:12px">Jangan tutup jendela ini.</p>
     </div>
