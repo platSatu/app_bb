@@ -117,7 +117,9 @@
         .alert.warn { background: var(--warn-soft); color: #92400e; border-color: #fde68a; }
         .alert svg { flex: 0 0 18px; margin-top: 1px; }
 
-        .foot { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; font-size: 12px; color: #a39cae; text-align: center; }
+        .foot { margin: 18px 0 0; font-size: 12px; color: #a39cae; text-align: center; line-height: 1.6; }
+        .foot-line { display: inline-flex; align-items: center; gap: 6px; }
+        .foot-sub { display: block; font-size: 11.5px; }
         .foot b { color: var(--ink); }
 
         /* Layar transisi ke Duitku: langsung tampil, tidak menunggu apa pun. */
@@ -300,8 +302,11 @@
     </section>
 
     <p class="foot">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg>
-        <span>Diproses aman oleh <b>bizbos</b> &amp; <b>Duitku</b>. Status lunas hanya dari konfirmasi bank/penyedia.</span>
+        <span class="foot-line">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
+            <span>Diproses aman oleh <b>bizbos</b> &amp; <b>Duitku</b></span>
+        </span>
+        <span class="foot-sub">Status lunas hanya dari konfirmasi bank/penyedia.</span>
     </p>
 </main>
 
