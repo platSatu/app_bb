@@ -13,14 +13,13 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
  * Progres murid di portal.
- *  - Pengajar: isi nilai akhir bulan untuk murid yang ia ajar bulan itu, di Bidang yang progresnya aktif.
- *    Bulan berjalan & bulan lalu saja (batas isi tanggal 5), murid & Bidang selalu dicek dari sesi miliknya.
- *  - Orang tua / murid: riwayat progres anaknya sendiri, hanya Bidang yang diizinkan tampil.
+ *  - Pengajar: isi & lihat progres murid yang ia ajar sendiri (per Grade yang progresnya aktif). Bulan berjalan &
+ *    bulan lalu saja (batas isi tanggal 5); murid & Grade selalu dicek dari sesi miliknya.
+ *  - Murid / orang tua: hanya melihat & mencetak riwayat anaknya sendiri, Grade yang diizinkan tampil.
  */
 class ProgressController extends Controller
 {
@@ -30,84 +29,62 @@ class ProgressController extends Controller
     {
         $month = $this->month($request);
         $rows = $this->taught($request, $month)->get()
-            ->filter(fn ($a) => $a->session?->grade?->category?->subject?->progressOn())
-            ->unique(fn ($a) => $a->student_id.'|'.$a->session->grade->category->subject_id)
-            ->sortBy(fn ($a) => $a->session->grade->category->subject->name.'|'.$a->student?->name)
+            ->filter(fn ($a) => $a->session?->grade?->progressOn())
+            ->unique(fn ($a) => $a->student_id.'|'.$a->session->grade_id)
+            ->sortBy(fn ($a) => $a->session->grade->label().'|'.$a->student?->name)
             ->values();
 
         $filled = ScheduleProgress::whereIn('student_id', $rows->pluck('student_id'))->whereDate('period', $month->toDateString())
-            ->get(['student_id', 'subject_id'])->map(fn ($r) => $r->student_id.'|'.$r->subject_id)->flip();
+            ->get(['student_id', 'grade_id'])->map(fn ($r) => $r->student_id.'|'.$r->grade_id)->flip();
 
         return view('portal.progress.index', [
-            'groups' => $rows->groupBy(fn ($a) => $a->session->grade->category->subject->name),
+            'groups' => $rows->groupBy(fn ($a) => $a->session->grade->label()),
             'filled' => $filled,
             'month' => $month,
             'months' => $this->months(),
         ]);
     }
 
-    public function edit(Request $request, string $subject, string $student): View
+    public function edit(Request $request, string $grade, string $student): View
     {
         $month = $this->month($request);
-        $attendances = $this->forStudent($request, $month, $subject, $student);
-        $first = $attendances->first();
+        $attendances = $this->forStudent($request, $month, $grade, $student);
 
         return view('portal.progress.edit', [
-            'subject' => $first->session->grade->category->subject,
-            'student' => $first->student,
+            'grade' => $attendances->first()->session->grade,
+            'student' => $attendances->first()->student,
             'attendances' => $attendances,
-            'report' => $this->report($subject, $student, $month),
+            'report' => ScheduleProgress::findFor($grade, $student, $month),
+            'history' => ScheduleProgress::history([$student], false, $grade),
             'month' => $month,
         ]);
     }
 
-    public function save(Request $request, string $subject, string $student): RedirectResponse
+    public function save(Request $request, string $grade, string $student): RedirectResponse
     {
         $month = $this->month($request);
-        $first = $this->forStudent($request, $month, $subject, $student)->first();
-        $model = $first->session->grade->category->subject;
-        $value = $model->progressIsNumber() ? ['integer', 'between:0,100'] : ['integer', Rule::in(array_keys($model->progressLevels()))];
-
-        $data = $request->validate([
-            'scores' => ['required', 'array'],
-            ...collect($model->progressAspects())->mapWithKeys(fn ($name, $key) => ["scores.{$key}" => ['required', ...$value]])->all(),
-            'summary' => ['nullable', 'string', 'max:255'],
-        ], ['scores.*.required' => 'Beri nilai untuk setiap aspek ya.']);
-
-        $report = $this->report($subject, $student, $month) ?? new ScheduleProgress();
-        $report->forceFill([
-            'student_id' => $student,
-            'subject_id' => $subject,
-            'period' => $month->toDateString(),
-            'branch_id' => $first->session->branch_id,
-            'teacher_id' => $first->session->teacher_id,
-            'scores' => collect($data['scores'])->only(array_keys($model->progressAspects()))->map(fn ($v) => (int) $v)->all(),
-            'summary' => filled($data['summary'] ?? null) ? trim($data['summary']) : null,
-            'filled_by' => $request->user()->getKey(),
-        ])->save();
+        $session = $this->forStudent($request, $month, $grade, $student)->first()->session;
+        ScheduleProgress::record($session->grade, $student, $month, $request->all(), $session->teacher_id, $request->user());
 
         return redirect()->route('portal.progress', ['bulan' => $month->format('Y-m')])
-            ->with('success', "Progres {$first->student?->name} ({$model->name}) bulan {$month->translatedFormat('F')} tersimpan.");
+            ->with('success', 'Progres '.$month->translatedFormat('F').' tersimpan.');
     }
 
-    /** Orang tua / murid: riwayat progres per anak. */
+    /** Murid / orang tua: lihat & cetak (?cetak=1) riwayat progres per anak. */
     public function children(Request $request): View
     {
         $students = $this->students($request->user());
         $tabs = $this->tabs($students, fn ($s) => $s->name.($students->where('name', $s->name)->count() > 1 ? ' · '.$s->branch?->name : ''));
         $active = $this->selected($request, 'anak', $tabs);
+        $groups = ScheduleProgress::history($active ? [$active] : $students->modelKeys(), true, $request->query('grade'));
 
-        return view('portal.progress.children', [
-            'groups' => ScheduleProgress::history($active ? [$active] : $students->modelKeys(), true),
+        return view($request->boolean('cetak') ? 'schedule.students.progress-print' : 'portal.progress.children', [
+            'groups' => $groups,
             'tabs' => $tabs,
             'active' => $active,
             'hasStudents' => $students->isNotEmpty(),
+            'printUrl' => fn ($report) => route('portal.growth', array_filter(['anak' => $report->student_id, 'grade' => $report->grade_id, 'cetak' => 1])),
         ]);
-    }
-
-    private function report(string $subject, string $student, Carbon $month): ?ScheduleProgress
-    {
-        return ScheduleProgress::where(['student_id' => $student, 'subject_id' => $subject])->whereDate('period', $month->toDateString())->first();
     }
 
     /** Absensi murid di sesi pengajar ini pada bulan tersebut (bukan sesi batal). */
@@ -118,20 +95,20 @@ class ProgressController extends Controller
         return ScheduleAttendance::whereHas('session', fn ($q) => $q->whereIn('teacher_id', $ids)
             ->where('status', '!=', ScheduleSession::STATUS_CANCELLED)
             ->whereBetween('start_at', [$month, $month->copy()->endOfMonth()]))
-            ->with(['student:id,name', 'session:id,branch_id,teacher_id,grade_id,start_at,status', 'session.grade:id,name,category_id',
-                'session.grade.category:id,subject_id', 'session.grade.category.subject:id,name,progress']);
+            ->with(['student:id,name', 'session:id,branch_id,teacher_id,grade_id,start_at,status',
+                'session.grade:id,name,category_id,branch_id,progress', 'session.grade.category:id,name,subject_id', 'session.grade.category.subject:id,name']);
     }
 
-    /** Murid ini harus diajar pengajar ini di Bidang ini bulan itu, dan progres Bidangnya aktif; selain itu 404. */
-    private function forStudent(Request $request, Carbon $month, string $subject, string $student): Collection
+    /** Murid ini harus diajar pengajar ini di Grade ini bulan itu, dan progres Grade-nya aktif; selain itu 404. */
+    private function forStudent(Request $request, Carbon $month, string $grade, string $student): Collection
     {
         $attendances = $this->taught($request, $month)->where('student_id', $student)
-            ->whereHas('session.grade.category', fn ($q) => $q->where('subject_id', $subject))
+            ->whereHas('session', fn ($q) => $q->where('grade_id', $grade))
             ->get()
             ->sortBy(fn ($a) => $a->session->start_at)
             ->values();
 
-        abort_if($attendances->isEmpty() || ! $attendances->first()->session->grade->category->subject->progressOn(), 404);
+        abort_if($attendances->isEmpty() || ! $attendances->first()->session->grade?->progressOn(), 404);
 
         return $attendances;
     }

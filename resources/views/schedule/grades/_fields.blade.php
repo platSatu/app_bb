@@ -239,3 +239,5 @@
         })();
     </script>
 @endpush
+
+@include('schedule.grades._progress')

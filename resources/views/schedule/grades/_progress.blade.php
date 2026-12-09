@@ -1,9 +1,9 @@
-{{-- Progres murid (opsional): admin bebas memberi nama aspek & cara menilai sesuai kebutuhan kursusnya. --}}
-@use('App\Models\ScheduleSubject')
+{{-- Progres murid per Grade (level), opsional: admin bebas memberi nama aspek & cara menilai sesuai kebutuhan kursusnya. --}}
+@use('App\Models\ScheduleGrade')
 @php
     $progress = $item->progress ?? [];
     $aspects = array_values(old('aspects', $progress['aspects'] ?? []));
-    $levels = array_values(old('levels', $progress['levels'] ?? ScheduleSubject::PROGRESS_LEVELS));
+    $levels = array_values(old('levels', $progress['levels'] ?? ScheduleGrade::PROGRESS_LEVELS));
     $scale = old('progress_scale', $progress['scale'] ?? 'level');
 @endphp
 
@@ -18,8 +18,8 @@
 
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
             <span class="small text-muted">Pakai contoh:</span>
-            @foreach (ScheduleSubject::PROGRESS_PRESETS as $name => $preset)
-                <button type="button" class="btn btn-sm rounded-pill btn-light" data-preset='@json($preset + ['levels' => ScheduleSubject::PROGRESS_LEVELS])'>{{ $name }}</button>
+            @foreach (ScheduleGrade::PROGRESS_PRESETS as $name => $preset)
+                <button type="button" class="btn btn-sm rounded-pill btn-light" data-preset='@json($preset + ['levels' => ScheduleGrade::PROGRESS_LEVELS])'>{{ $name }}</button>
             @endforeach
         </div>
 
@@ -71,13 +71,20 @@
                 <div class="form-check mt-3">
                     <input type="hidden" name="progress_parent" value="0">
                     <input class="form-check-input" type="checkbox" id="progress_parent" name="progress_parent" value="1" @checked(old('progress_parent', $progress['parent'] ?? true))>
-                    <label class="form-check-label" for="progress_parent">Tampilkan di portal orang tua</label>
+                    <label class="form-check-label" for="progress_parent">Tampilkan di portal murid / orang tua</label>
+                </div>
+                <div class="form-check mt-1">
+                    <input type="hidden" name="progress_apply" value="0">
+                    <input class="form-check-input" type="checkbox" id="progress_apply" name="progress_apply" value="1">
+                    <label class="form-check-label" for="progress_apply">Terapkan juga ke semua Grade di Kategori ini</label>
+                    <div class="small text-muted">Grade yang sudah punya nilai tidak ikut diubah.</div>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
+@push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         const box = document.querySelector('[data-progress]');
@@ -96,3 +103,4 @@
         }));
     });
 </script>
+@endpush

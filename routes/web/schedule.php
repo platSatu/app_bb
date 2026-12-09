@@ -52,9 +52,10 @@ $studentCard = function () {
     Route::post('students/import', [StudentController::class, 'import'])->middleware('throttle:10,1')->name('students.import');
     Route::post('students/bill', [StudentController::class, 'bill'])->middleware('throttle:10,1')->name('students.bill');
     Route::post('students/{student}/card', [StudentController::class, 'sendCard'])->middleware('throttle:20,1')->name('students.card');
+    Route::put('students/{student}/progres', [ProgressController::class, 'save'])->middleware('throttle:60,1')->name('students.progress.save');
 };
 
-// Progres murid: hanya dilihat admin; nilainya diisi pengajar dari portal.
+// Progres murid: lihat & cetak (?cetak=1). Isi / ubah nilainya lewat $studentCard (kelola).
 $studentRead = function () {
     Route::get('students/{student}/progres', [ProgressController::class, 'show'])->name('students.progress');
 };

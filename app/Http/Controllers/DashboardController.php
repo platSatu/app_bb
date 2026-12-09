@@ -11,6 +11,7 @@ use App\Models\Deposit;
 use App\Models\Invoice;
 use App\Models\InvoiceCategory;
 use App\Models\SchedulePortalRequest;
+use App\Models\ScheduleGrade;
 use App\Models\ScheduleRoutine;
 use App\Models\ScheduleSession;
 use App\Models\ScheduleStudent;
@@ -74,9 +75,14 @@ class DashboardController extends Controller
     {
         $students = $this->students($user);
         $studentIds = $students->modelKeys();
-        $teacherIds = $this->teachers($user)->modelKeys();
+        $teachers = $this->teachers($user);
+        $teacherIds = $teachers->modelKeys();
+        // Branch yang punya Grade dengan progres aktif: kartu dashboard memberi jalan pintas ke menu progres.
+        $progress = ScheduleGrade::whereIn('branch_id', $students->pluck('branch_id')->merge($teachers->pluck('branch_id'))->unique())
+            ->where('progress->enabled', true)->distinct()->pluck('branch_id');
 
         return [
+            'progress' => ['teacher' => $teachers->pluck('branch_id')->intersect($progress)->isNotEmpty(), 'student' => $students->pluck('branch_id')->intersect($progress)->isNotEmpty()],
             'roles' => ['student' => $studentIds !== [], 'teacher' => $teacherIds !== [], 'payer' => $user->portalRoles()['payer']],
             'requests' => SchedulePortalRequest::with('branch:id,name')->where('user_id', $user->getKey())
                 ->where(fn ($q) => $q->where('status', SchedulePortalRequest::STATUS_PENDING)

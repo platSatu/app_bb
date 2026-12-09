@@ -5,16 +5,16 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Progres murid (opsional per Bidang).
- *  - schedule_subjects.progress: pengaturan bebas dari admin (aktif, aspek, cara menilai, tampil di portal orang tua).
- *  - schedule_progress: nilai bulanan dari pengajar, satu baris per murid per Bidang per bulan.
+ * Progres murid (opsional per Grade / level).
+ *  - schedule_grades.progress: pengaturan bebas dari admin (aktif, aspek, cara menilai, tampil di portal orang tua).
+ *  - schedule_progress: nilai bulanan dari pengajar, satu baris per murid per Grade per bulan.
  *    scores = {kunci aspek: nilai}; kunci aspek tetap walau namanya diganti, jadi riwayat tidak rusak.
  */
 return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('schedule_subjects', function (Blueprint $table) {
+        Schema::table('schedule_grades', function (Blueprint $table) {
             $table->json('progress')->nullable()->after('description');
         });
 
@@ -22,7 +22,7 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('branch_id')->constrained('user_branches')->cascadeOnDelete();
             $table->foreignUuid('student_id')->constrained('schedule_students')->cascadeOnDelete();
-            $table->foreignUuid('subject_id')->constrained('schedule_subjects')->cascadeOnDelete();
+            $table->foreignUuid('grade_id')->constrained('schedule_grades')->cascadeOnDelete();
             $table->foreignUuid('teacher_id')->nullable()->constrained('schedule_teachers')->nullOnDelete();
             // Tanggal 1 bulan yang dinilai.
             $table->date('period');
@@ -31,8 +31,8 @@ return new class extends Migration
             $table->foreignUuid('filled_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
-            $table->unique(['student_id', 'subject_id', 'period']);
-            $table->index(['subject_id', 'period']);
+            $table->unique(['student_id', 'grade_id', 'period']);
+            $table->index(['grade_id', 'period']);
         });
     }
 
@@ -40,7 +40,7 @@ return new class extends Migration
     {
         Schema::dropIfExists('schedule_progress');
 
-        Schema::table('schedule_subjects', function (Blueprint $table) {
+        Schema::table('schedule_grades', function (Blueprint $table) {
             $table->dropColumn('progress');
         });
     }

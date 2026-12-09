@@ -1,20 +1,22 @@
 {{--
-    Riwayat progres murid per Bidang, dipakai admin (detail murid) & portal orang tua.
-    $groups: ScheduleProgress::history(); $showStudent: tampilkan nama murid di judul (lebih dari satu anak).
+    Riwayat progres murid per Grade, dipakai admin, pengajar & portal murid / orang tua.
+    $groups: ScheduleProgress::history(); $showStudent: tampilkan nama murid di judul (lebih dari satu anak);
+    $printUrl (opsional): fn ($report) => link halaman cetak untuk Grade itu.
 --}}
 @forelse ($groups as $reports)
     @php
-        $subject = $reports->first()->subject;
-        $aspects = $subject->progressAspects();
+        $grade = $reports->first()->grade;
+        $aspects = $grade->progressAspects();
         $latest = $reports->first()->average();
         $previous = $reports->get(1)?->average();
     @endphp
     <div class="card">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
-                <h6 class="mb-0">{{ $subject->name }}@if ($showStudent ?? false) · {{ $reports->first()->student?->name }}@endif</h6>
-                <div class="small text-muted">{{ $subject->progressIsNumber() ? 'Nilai 0–100' : 'Skala: '.implode(' · ', $subject->progressLevels()) }}</div>
+                <h6 class="mb-0">{{ $grade->label() }}@if ($showStudent ?? false) · {{ $reports->first()->student?->name }}@endif</h6>
+                <div class="small text-muted">{{ $grade->progressIsNumber() ? 'Nilai 0–100' : 'Skala: '.implode(' · ', $grade->progressLevels()) }}</div>
             </div>
+            <div class="d-flex align-items-center gap-3">
             @if ($latest !== null)
                 <div class="text-end">
                     <div class="fs-5 fw-semibold lh-1">{{ $latest }}%</div>
@@ -23,6 +25,10 @@
                     </div>
                 </div>
             @endif
+            @isset($printUrl)
+                <a href="{{ $printUrl($reports->first()) }}" target="_blank" rel="noopener" class="btn btn-sm rounded-pill btn-outline-primary"><i class="ri-printer-line"></i> Cetak</a>
+            @endisset
+            </div>
         </div>
         <div class="card-body">
             <div class="d-flex align-items-end gap-2 mb-3" style="height: 96px" aria-hidden="true">
@@ -49,7 +55,7 @@
                             <tr>
                                 <td class="text-nowrap">{{ $report->period->translatedFormat('M Y') }}</td>
                                 @foreach ($aspects as $key => $name)
-                                    <td class="small">{{ $subject->progressLabel($report->scores[$key] ?? null) }}</td>
+                                    <td class="small">{{ $grade->progressLabel($report->scores[$key] ?? null) }}</td>
                                 @endforeach
                                 <td class="fw-semibold">{{ $report->average() !== null ? $report->average().'%' : '-' }}</td>
                             </tr>

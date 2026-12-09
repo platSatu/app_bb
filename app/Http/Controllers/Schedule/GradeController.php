@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Schedule;
 
 use App\Models\ScheduleGrade;
+use App\Models\ScheduleProgress;
 use App\Models\ScheduleRoutine;
 use App\Models\ScheduleTeacher;
 use App\Services\Schedule\ScheduleRoutineService;
@@ -55,6 +56,9 @@ class GradeController extends ScheduleResourceController
             'slots.*.day' => ['nullable', 'integer', Rule::in(array_keys(ScheduleRoutine::DAYS))],
             'slots.*.from' => ['nullable', 'date_format:H:i'],
             'slots.*.until' => ['nullable', 'date_format:H:i'],
+
+            // Progres murid (opsional), dibaca ScheduleGrade::progressFromInput().
+            ...ScheduleGrade::PROGRESS_RULES,
         ];
     }
 
@@ -80,7 +84,24 @@ class GradeController extends ScheduleResourceController
     protected function saved(Request $request, Model $item, array $data): void
     {
         $item->teachers()->sync(array_filter([$data['teacher_id'] ?? null]));
+        $this->saveProgress($item, $data);
         $this->createSlots($item, $data);
+    }
+
+    /** Pengaturan progres; bisa diterapkan ke Grade lain di Kategori yang sama yang belum punya nilai. */
+    private function saveProgress(ScheduleGrade $grade, array $data): void
+    {
+        if (($progress = $grade->progressFromInput($data)) === null) {
+            return;
+        }
+
+        $grade->forceFill(['progress' => $progress])->save();
+
+        if ($data['progress_apply'] ?? false) {
+            ScheduleGrade::where('category_id', $grade->category_id)->whereKeyNot($grade->getKey())
+                ->whereNotIn('id', ScheduleProgress::select('grade_id'))
+                ->update(['progress' => json_encode($progress)]);
+        }
     }
 
     /**
@@ -165,7 +186,12 @@ class GradeController extends ScheduleResourceController
     {
         $user = $request->user();
 
+        if (! $item->exists && $this->copySource) {
+            $item->progress = $this->copySource->progress;
+        }
+
         return [
+            'progressLocked' => $item->progressLocked(),
             'teachers' => ScheduleTeacher::accessibleBy($user)
                 ->with('branch:id,name')
                 ->when($item->exists || $this->copySource, fn ($q) => $q->where('branch_id', $item->exists ? $item->branch_id : $this->copySource->branch_id))

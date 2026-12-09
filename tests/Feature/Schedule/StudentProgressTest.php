@@ -1,22 +1,22 @@
 <?php
 
 use App\Models\ScheduleAttendance;
+use App\Models\ScheduleGrade;
 use App\Models\ScheduleProgress;
 use App\Models\ScheduleSession;
 use App\Models\ScheduleStudent;
-use App\Models\ScheduleSubject;
 use App\Models\ScheduleTeacher;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Progres murid: pengaturan bebas per Bidang (aspek, cara menilai), isian akhir bulan dari portal pengajar,
- * riwayat di halaman admin & portal orang tua. Helper bersama di ScheduleBotHelpers.php.
+ * Progres murid per Grade: pengaturan bebas (aspek, cara menilai), isian pengajar (hanya muridnya sendiri),
+ * isian & riwayat admin (semua murid), murid / orang tua hanya melihat & mencetak. Helper di ScheduleBotHelpers.php.
  */
 require_once __DIR__.'/ScheduleBotHelpers.php';
 
-/** Branch + Piano, satu sesi selesai bulan ini oleh Bu Sari untuk Natan, akun pengajar & orang tua terhubung. */
+/** Branch + Grade A, satu sesi selesai bulan ini oleh Bu Sari untuk Natan, akun pengajar & orang tua terhubung. */
 function sptSetup(): array
 {
     $branch = swbBranch(['schedules']);
@@ -34,99 +34,128 @@ function sptSetup(): array
         'end_at' => $start->copy()->addMinutes(30), 'status' => ScheduleSession::STATUS_DONE]))->save();
     (new ScheduleAttendance())->forceFill(['session_id' => $session->id, 'student_id' => $student, 'status' => ScheduleAttendance::STATUS_PRESENT, 'notes' => 'Tangga nada C lancar'])->save();
 
-    return ['branch' => $branch, 'room' => $master['room_id'], 'subject' => ScheduleSubject::firstOrFail(), 'student' => ScheduleStudent::findOrFail($student),
+    return ['branch' => $branch, 'grade' => ScheduleGrade::findOrFail($master['grade_id']), 'student' => ScheduleStudent::findOrFail($student),
         'teacherUser' => $teacherUser, 'parentUser' => $parentUser, 'month' => today()->format('Y-m')];
 }
 
+/** Isian form Edit Grade (data grade tetap) + pengaturan progres. */
 function sptSettings(array $s, array $overrides = []): array
 {
+    $g = $s['grade'];
+
     return [
-        'parent_id' => $s['room'], 'name' => 'Piano', 'status' => 'active',
+        'parent_id' => $g->category_id, 'name' => $g->name, 'status' => 'active', 'billing' => 'monthly', 'price' => 400000,
+        'meetings_per_month' => 4, 'duration_minutes' => 30, 'teacher_percent' => 50,
         'progress_enabled' => 1, 'progress_parent' => 1, 'progress_scale' => 'level',
-        'aspects' => [['key' => '', 'name' => 'Teknik', 'hint' => 'Posisi jari'], ['key' => '', 'name' => 'Ritme']],
+        'aspects' => [['key' => '', 'name' => 'Speaking', 'hint' => 'Pengucapan'], ['key' => '', 'name' => 'Vocabulary']],
         'levels' => ['Belum', 'Sedang', 'Sudah', '', ''],
         ...$overrides,
     ];
 }
 
-test('admin mengatur aspek & label nilai sendiri, nama aspek bisa diganti tanpa mengubah kuncinya', function () {
+function sptEnable(array $s): ScheduleGrade
+{
+    test()->actingAs($s['branch']->user)->put(route('schedules.grades.update', $s['grade']), sptSettings($s))->assertSessionHasNoErrors();
+
+    return $s['grade']->refresh();
+}
+
+function sptKeep(ScheduleGrade $grade): array
+{
+    return collect($grade->progress['aspects'])->map(fn ($a) => ['key' => $a['key'], 'name' => $a['name']])->all();
+}
+
+test('admin mengatur aspek & label nilai sendiri per Grade, nama aspek bisa diganti tanpa mengubah kuncinya', function () {
     $s = sptSetup();
-    $this->actingAs($s['branch']->user)->put(route('schedules.subjects.update', $s['subject']), sptSettings($s))->assertRedirect();
+    $grade = sptEnable($s);
 
-    $subject = $s['subject']->refresh();
-    expect($subject->progressOn())->toBeTrue()
-        ->and(array_values($subject->progressAspects()))->toBe(['Teknik', 'Ritme'])
-        ->and($subject->progressLevels())->toBe([1 => 'Belum', 2 => 'Sedang', 3 => 'Sudah'])
-        ->and($subject->progressLabel(3))->toBe('3 · Sudah');
+    expect($grade->progressOn())->toBeTrue()
+        ->and(array_values($grade->progressAspects()))->toBe(['Speaking', 'Vocabulary'])
+        ->and($grade->progressLevels())->toBe([1 => 'Belum', 2 => 'Sedang', 3 => 'Sudah'])
+        ->and($grade->progressLabel(3))->toBe('3 · Sudah');
 
-    $keys = array_keys($subject->progressAspects());
-    $this->put(route('schedules.subjects.update', $subject), sptSettings($s, ['aspects' => [['key' => $keys[0], 'name' => 'Teknik jari'], ['key' => $keys[1], 'name' => 'Ritme']]]))->assertRedirect();
+    $keys = array_keys($grade->progressAspects());
+    $this->put(route('schedules.grades.update', $grade), sptSettings($s, ['aspects' => [['key' => $keys[0], 'name' => 'Speaking & pronunciation'], ['key' => $keys[1], 'name' => 'Vocabulary']]]));
 
-    expect($subject->refresh()->progressAspects())->toBe([$keys[0] => 'Teknik jari', $keys[1] => 'Ritme']);
+    expect($grade->refresh()->progressAspects())->toBe([$keys[0] => 'Speaking & pronunciation', $keys[1] => 'Vocabulary']);
 });
 
 test('aktif tanpa aspek atau skala kurang dari 2 label ditolak', function () {
     $s = sptSetup();
     $this->actingAs($s['branch']->user);
 
-    $this->put(route('schedules.subjects.update', $s['subject']), sptSettings($s, ['aspects' => []]))->assertSessionHasErrors('aspects');
-    $this->put(route('schedules.subjects.update', $s['subject']), sptSettings($s, ['levels' => ['Sudah']]))->assertSessionHasErrors('levels');
-    expect($s['subject']->refresh()->progress)->toBeNull();
+    $this->put(route('schedules.grades.update', $s['grade']), sptSettings($s, ['aspects' => []]))->assertSessionHasErrors('aspects');
+    $this->put(route('schedules.grades.update', $s['grade']), sptSettings($s, ['levels' => ['Sudah']]))->assertSessionHasErrors('levels');
+    expect($s['grade']->refresh()->progress)->toBeNull();
 });
 
-test('pengajar mengisi progres murid yang diajarnya bulan ini; nilai di luar skala & murid lain ditolak', function () {
+test('pengajar mengisi & melihat progres murid yang diajarnya saja; nilai di luar skala ditolak', function () {
     $s = sptSetup();
-    $this->actingAs($s['branch']->user)->put(route('schedules.subjects.update', $s['subject']), sptSettings($s));
-    [$teknik, $ritme] = array_keys($s['subject']->refresh()->progressAspects());
-    $params = ['subject' => $s['subject']->id, 'student' => $s['student']->id];
+    [$speaking, $vocab] = array_keys(sptEnable($s)->progressAspects());
+    $params = ['grade' => $s['grade']->id, 'student' => $s['student']->id];
 
     $this->actingAs($s['teacherUser'])->get(route('portal.progress', ['bulan' => $s['month']]))->assertOk()->assertSee('Natan')->assertSee('Belum diisi');
     $this->get(route('portal.progress.edit', [...$params, 'bulan' => $s['month']]))->assertOk()->assertSee('Tangga nada C lancar')->assertSee('Sedang');
 
-    $this->put(route('portal.progress.save', $params), ['bulan' => $s['month'], 'scores' => [$teknik => 4, $ritme => 2]])->assertSessionHasErrors("scores.{$teknik}");
-
-    $this->put(route('portal.progress.save', $params), ['bulan' => $s['month'], 'scores' => [$teknik => 3, $ritme => 2], 'summary' => 'Kemajuan bagus'])
+    $this->put(route('portal.progress.save', $params), ['bulan' => $s['month'], 'scores' => [$speaking => 4, $vocab => 2]])->assertSessionHasErrors("scores.{$speaking}");
+    $this->put(route('portal.progress.save', $params), ['bulan' => $s['month'], 'scores' => [$speaking => 3, $vocab => 2], 'summary' => 'Kemajuan bagus'])
         ->assertRedirect(route('portal.progress', ['bulan' => $s['month']]));
-    $this->put(route('portal.progress.save', $params), ['bulan' => $s['month'], 'scores' => [$teknik => 3, $ritme => 3]])->assertRedirect();
 
-    $report = ScheduleProgress::sole();
-    expect($report->scores)->toBe([$teknik => 3, $ritme => 3])
-        ->and($report->period->toDateString())->toBe(today()->startOfMonth()->toDateString());
+    expect(ScheduleProgress::sole()->scores)->toBe([$speaking => 3, $vocab => 2]);
+    $this->get(route('portal.progress.edit', [...$params, 'bulan' => $s['month']]))->assertSee('Kemajuan bagus');
 
-    $other = User::factory()->create();
-    $this->actingAs($other)->get(route('portal.progress.edit', [...$params, 'bulan' => $s['month']]))->assertNotFound();
+    // Pengajar lain / akun yang tidak mengajar murid ini tidak bisa membuka maupun mengisi.
+    $this->actingAs(User::factory()->create())->get(route('portal.progress.edit', [...$params, 'bulan' => $s['month']]))->assertNotFound();
+    $this->put(route('portal.progress.save', $params), ['bulan' => $s['month'], 'scores' => [$speaking => 1, $vocab => 1]])->assertNotFound();
+    expect(ScheduleProgress::sole()->scores)->toBe([$speaking => 3, $vocab => 2]);
 });
 
-test('setelah ada nilai, jumlah tingkat dikunci tapi labelnya tetap bisa diganti', function () {
+test('admin mengisi & mengubah nilai murid mana pun di branch-nya, lalu bisa mencetak', function () {
     $s = sptSetup();
-    $this->actingAs($s['branch']->user)->put(route('schedules.subjects.update', $s['subject']), sptSettings($s));
-    $subject = $s['subject']->refresh();
-    (new ScheduleProgress())->forceFill(['branch_id' => $s['branch']->id, 'student_id' => $s['student']->id, 'subject_id' => $subject->id,
-        'period' => today()->startOfMonth()->toDateString(), 'scores' => [array_key_first($subject->progressAspects()) => 2]])->save();
-    $keep = collect($subject->progress['aspects'])->map(fn ($a) => ['key' => $a['key'], 'name' => $a['name']])->all();
+    [$speaking, $vocab] = array_keys(sptEnable($s)->progressAspects());
+    $url = route('schedules.students.progress', $s['student']);
 
-    $this->put(route('schedules.subjects.update', $subject), sptSettings($s, ['aspects' => $keep, 'levels' => ['Belum', 'Sudah', '', '', '']]))->assertSessionHasErrors('levels');
-    $this->put(route('schedules.subjects.update', $subject), sptSettings($s, ['aspects' => $keep, 'progress_scale' => 'number', 'levels' => ['Kurang', 'Cukup', 'Bagus', '', '']]))->assertRedirect();
+    $this->get($url.'?grade='.$s['grade']->id)->assertOk()->assertSee('Isi / ubah nilai')->assertSee('Speaking');
+    $this->put(route('schedules.students.progress.save', $s['student']), ['grade' => $s['grade']->id, 'bulan' => $s['month'], 'scores' => [$speaking => 3, $vocab => 3], 'summary' => 'Siap naik level'])
+        ->assertRedirect();
 
-    expect($subject->refresh()->progressIsNumber())->toBeFalse()
-        ->and($subject->progressLabel(2))->toBe('2 · Cukup');
+    $this->get($url)->assertOk()->assertSee('Siap naik level')->assertSee('100%')->assertSee('Cetak');
+    $this->get($url.'?cetak=1&grade='.$s['grade']->id)->assertOk()->assertSee('Raport Perkembangan')->assertSee('Natan')->assertSee('window.print()', false);
+
+    // Akun lain tidak bisa melihat maupun mengubah murid branch ini.
+    $this->actingAs(User::factory()->create());
+    expect($this->get($url)->status())->not->toBe(200);
+    $this->put(route('schedules.students.progress.save', $s['student']), ['grade' => $s['grade']->id, 'bulan' => $s['month'], 'scores' => [$speaking => 1, $vocab => 1]]);
+    expect(ScheduleProgress::sole()->scores)->toBe([$speaking => 3, $vocab => 3]);
 });
 
-test('riwayat tampil di halaman admin dan portal orang tua, kecuali Bidang tidak diizinkan tampil', function () {
+test('setelah ada nilai, jumlah tingkat dikunci tapi labelnya tetap bisa diganti; terapkan ke Grade lain melewati yang sudah ada nilai', function () {
     $s = sptSetup();
-    $this->actingAs($s['branch']->user)->put(route('schedules.subjects.update', $s['subject']), sptSettings($s));
-    $subject = $s['subject']->refresh();
-    (new ScheduleProgress())->forceFill(['branch_id' => $s['branch']->id, 'student_id' => $s['student']->id, 'subject_id' => $subject->id,
-        'period' => today()->startOfMonth()->toDateString(), 'scores' => array_fill_keys(array_keys($subject->progressAspects()), 3), 'summary' => 'Siap naik grade'])->save();
+    $grade = sptEnable($s);
+    (new ScheduleProgress())->forceFill(['branch_id' => $s['branch']->id, 'student_id' => $s['student']->id, 'grade_id' => $grade->id,
+        'period' => today()->startOfMonth()->toDateString(), 'scores' => [array_key_first($grade->progressAspects()) => 2]])->save();
 
-    $this->get(route('schedules.students.progress', $s['student']))->assertOk()->assertSee('Siap naik grade')->assertSee('100%');
-    $this->actingAs($s['parentUser'])->get(route('portal.growth'))->assertOk()->assertSee('Siap naik grade');
+    $this->put(route('schedules.grades.update', $grade), sptSettings($s, ['aspects' => sptKeep($grade), 'levels' => ['Belum', 'Sudah', '', '', '']]))->assertSessionHasErrors('levels');
+    $this->put(route('schedules.grades.update', $grade), sptSettings($s, ['aspects' => sptKeep($grade), 'progress_scale' => 'number', 'levels' => ['Kurang', 'Cukup', 'Bagus', '', '']]));
+    expect($grade->refresh()->progressIsNumber())->toBeFalse()->and($grade->progressLabel(2))->toBe('2 · Cukup');
 
-    $this->actingAs($s['branch']->user)->put(route('schedules.subjects.update', $subject), sptSettings($s, [
-        'progress_parent' => 0, 'aspects' => collect($subject->progress['aspects'])->map(fn ($a) => ['key' => $a['key'], 'name' => $a['name']])->all(),
-    ]));
-    $this->actingAs($s['parentUser'])->get(route('portal.growth'))->assertOk()->assertDontSee('Siap naik grade');
+    $sibling = tap($grade->replicate(['progress'])->forceFill(['name' => 'Grade B']))->save();
+    $this->put(route('schedules.grades.update', $grade), sptSettings($s, ['aspects' => sptKeep($grade), 'levels' => ['Kurang', 'Cukup', 'Bagus', '', ''], 'progress_apply' => 1]));
+    expect($sibling->refresh()->progressOn())->toBeTrue()->and($sibling->progressLevels()[3])->toBe('Bagus');
+});
 
-    $stranger = User::factory()->create();
-    expect($this->actingAs($stranger)->get(route('schedules.students.progress', $s['student']))->status())->not->toBe(200);
+test('murid / orang tua hanya melihat & mencetak, dan hanya Grade yang diizinkan tampil', function () {
+    $s = sptSetup();
+    $grade = sptEnable($s);
+    (new ScheduleProgress())->forceFill(['branch_id' => $s['branch']->id, 'student_id' => $s['student']->id, 'grade_id' => $grade->id,
+        'period' => today()->startOfMonth()->toDateString(), 'scores' => array_fill_keys(array_keys($grade->progressAspects()), 3), 'summary' => 'Siap naik level'])->save();
+
+    $this->actingAs($s['parentUser'])->get(route('portal.growth'))->assertOk()->assertSee('Siap naik level')->assertSee('Cetak')->assertDontSee('Simpan Progres');
+    $this->get(route('portal.growth', ['cetak' => 1]))->assertOk()->assertSee('Raport Perkembangan');
+    $this->get(route('portal.progress', ['bulan' => $s['month']]))->assertOk()->assertDontSee('Natan');
+    $this->put(route('schedules.students.progress.save', $s['student']), ['grade' => $grade->id, 'bulan' => $s['month'], 'scores' => array_fill_keys(array_keys($grade->progressAspects()), 1)]);
+    expect(ScheduleProgress::sole()->summary)->toBe('Siap naik level')->and(array_values(ScheduleProgress::sole()->scores))->toBe([3, 3]);
+
+    $this->actingAs($s['branch']->user)->put(route('schedules.grades.update', $grade), sptSettings($s, ['progress_parent' => 0, 'aspects' => sptKeep($grade)]));
+    $this->actingAs($s['parentUser'])->get(route('portal.growth'))->assertOk()->assertDontSee('Siap naik level');
 });

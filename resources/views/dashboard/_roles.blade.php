@@ -33,6 +33,13 @@
                             <i class="ri-arrow-right-line ms-auto"></i>
                         </a>
                     @endif
+                    @if ($portal['progress']['teacher'])
+                        <a href="{{ route('portal.progress') }}" class="alert alert-light border d-flex align-items-center gap-2 py-2 text-decoration-none">
+                            <i class="ri-bar-chart-box-line fs-5 text-primary"></i>
+                            <span>Isi progres murid akhir bulan</span>
+                            <i class="ri-arrow-right-line ms-auto"></i>
+                        </a>
+                    @endif
                     @forelse ($portal['teaching'] as $session)
                         <div class="d-flex align-items-center gap-3 py-2 {{ $loop->last ? '' : 'border-bottom' }}">
                             <div class="text-center bg-light rounded-3 py-1" style="width:52px">
@@ -61,6 +68,13 @@
                         <h6 class="mb-0"><i class="ri-calendar-event-line text-primary me-1"></i> Les Berikutnya</h6>
                         <a href="{{ route('portal.schedule') }}" class="small">Lihat semua</a>
                     </div>
+                    @if ($portal['progress']['student'])
+                        <a href="{{ route('portal.growth') }}" class="alert alert-light border d-flex align-items-center gap-2 py-2 text-decoration-none">
+                            <i class="ri-line-chart-line fs-5 text-primary"></i>
+                            <span>Lihat perkembangan &amp; cetak raport</span>
+                            <i class="ri-arrow-right-line ms-auto"></i>
+                        </a>
+                    @endif
                     @forelse ($portal['lessons'] as $session)
                         <div class="d-flex align-items-center gap-3 py-2 {{ $loop->last ? '' : 'border-bottom' }}">
                             <div class="text-center bg-primary-subtle text-primary rounded-3 py-1" style="width:52px">

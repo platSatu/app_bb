@@ -51,6 +51,6 @@ Route::middleware('auth')->prefix('portal')->name('portal.')->group(function () 
 
     // Progres murid akhir bulan (pengajar).
     Route::get('progres', [ProgressController::class, 'index'])->name('progress');
-    Route::get('progres/{subject}/{student}', [ProgressController::class, 'edit'])->whereUuid(['subject', 'student'])->name('progress.edit');
-    Route::put('progres/{subject}/{student}', [ProgressController::class, 'save'])->whereUuid(['subject', 'student'])->middleware('throttle:60,1')->name('progress.save');
+    Route::get('progres/{grade}/{student}', [ProgressController::class, 'edit'])->whereUuid(['grade', 'student'])->name('progress.edit');
+    Route::put('progres/{grade}/{student}', [ProgressController::class, 'save'])->whereUuid(['grade', 'student'])->middleware('throttle:60,1')->name('progress.save');
 });
