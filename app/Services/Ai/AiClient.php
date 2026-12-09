@@ -18,6 +18,9 @@ class AiClient
     /** Model pengganti untuk satu pemanggilan (mis. dipilih di Asisten AI); null = model milik penyedia. */
     private ?string $model = null;
 
+    /** Pemakaian token dari panggilan chatCached() terakhir (usage Anthropic), untuk catatan biaya agent. */
+    public array $lastUsage = [];
+
     public function __construct(private readonly AiProvider|WaAiBot $provider)
     {
     }
@@ -114,7 +117,8 @@ class AiClient
                 'model' => $this->modelId(),
                 'max_tokens' => $maxTokens,
                 'system' => array_values(array_filter([
-                    ['type' => 'text', 'text' => $stable, 'cache_control' => ['type' => 'ephemeral']],
+                    // Cache 1 jam: chat WhatsApp sering berjarak > 5 menit, cache 5 menit keburu habis lalu ditulis ulang (lebih mahal).
+                    ['type' => 'text', 'text' => $stable, 'cache_control' => ['type' => 'ephemeral', 'ttl' => '1h']],
                     trim($dynamic) !== '' ? ['type' => 'text', 'text' => $dynamic] : null,
                 ])),
                 'messages' => $messages,
@@ -125,6 +129,7 @@ class AiClient
             throw new RuntimeException('Layanan AI sedang tidak bisa dihubungi. Coba lagi sebentar lagi.');
         }
 
+        $this->lastUsage = (array) $response->json('usage', []);
         $text = trim($this->text($response, 'anthropic'));
 
         if ($text === '') {

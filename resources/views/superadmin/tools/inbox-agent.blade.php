@@ -59,8 +59,16 @@
                             <div class="form-text">
                                 Dipakai sekarang: <b>{{ $used?->name ?? 'belum ada penyedia' }}</b> · {{ $setting->ai_model ?: ($used?->model ?: '-') }}
                                 @if ($used?->driver === 'anthropic')
-                                    · <span class="text-success">prompt caching aktif</span>
+                                    · <span class="text-success">prompt caching aktif (1 jam)</span>
                                 @endif
+                                {{-- Token balasan agent hari ini (bandingkan dengan tagihan di console penyedia). --}}
+                                @php($usage = \App\Services\Agent\BizbosBrain::usageOn())
+                                <div class="mt-1">
+                                    Hari ini: <b>{{ number_format($usage['calls'], 0, ',', '.') }}</b> balasan AI ·
+                                    masuk {{ number_format($usage['input'], 0, ',', '.') }} token ·
+                                    cache dibaca {{ number_format($usage['cache_read'], 0, ',', '.') }} · ditulis {{ number_format($usage['cache_write'], 0, ',', '.') }} ·
+                                    keluar {{ number_format($usage['output'], 0, ',', '.') }}
+                                </div>
                             </div>
                         </div>
 

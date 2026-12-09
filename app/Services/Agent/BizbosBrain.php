@@ -6,6 +6,8 @@ use App\Models\AiKnowledgeNote;
 use App\Models\AiProvider;
 use App\Models\SocialInboxSetting;
 use App\Services\Ai\AiClient;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
 /**
@@ -79,7 +81,9 @@ class BizbosBrain
         }
 
         $setting = SocialInboxSetting::current();
-        $answer = $this->client($setting)->chatCached($this->stable($setting), $this->dynamic($setting, $context), $history, 300);
+        $client = $this->client($setting);
+        $answer = $client->chatCached($this->stable($setting), $this->dynamic($setting, $context), $history, 300);
+        self::recordUsage($client->lastUsage);
         $answer = trim(preg_replace('/^["“]|["”]$/u', '', trim($answer)));
         $contact = preg_match(self::CONTACT, $answer, $found) ? trim(strip_tags($found[1])) : null;
         $consider = preg_match(self::CONSIDER, $answer, $considered) === 1;
@@ -101,6 +105,30 @@ class BizbosBrain
         }
 
         return ['text' => mb_substr($text, 0, $maxChars)] + $flags + $none;
+    }
+
+    /** Jumlah token balasan agent per hari (disimpan di cache 8 hari), supaya biaya bisa dipantau di panel. */
+    private static function recordUsage(array $usage): void
+    {
+        if ($usage === []) {
+            return;
+        }
+
+        $key = 'agent-ai-usage:'.today()->toDateString();
+        $total = Cache::get($key, []);
+
+        foreach (['calls' => 1, 'input' => $usage['input_tokens'] ?? 0, 'cache_write' => $usage['cache_creation_input_tokens'] ?? 0,
+            'cache_read' => $usage['cache_read_input_tokens'] ?? 0, 'output' => $usage['output_tokens'] ?? 0] as $field => $value) {
+            $total[$field] = ($total[$field] ?? 0) + (int) $value;
+        }
+
+        Cache::put($key, $total, now()->addDays(8));
+    }
+
+    /** @return array{calls: int, input: int, cache_write: int, cache_read: int, output: int} */
+    public static function usageOn(?Carbon $day = null): array
+    {
+        return Cache::get('agent-ai-usage:'.($day ?? today())->toDateString(), []) + ['calls' => 0, 'input' => 0, 'cache_write' => 0, 'cache_read' => 0, 'output' => 0];
     }
 
     /**
