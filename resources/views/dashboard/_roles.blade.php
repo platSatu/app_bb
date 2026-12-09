@@ -93,7 +93,7 @@
             </div>
         </div>
 
-        @if ($portal['progress']['growth']->isNotEmpty())
+        @if ($portal['progress']['student'])
             <div class="col-lg-6">
                 <div class="card h-100">
                     <div class="card-body">
@@ -101,7 +101,7 @@
                             <h6 class="mb-0"><i class="ri-line-chart-line text-primary me-1"></i> Perkembangan</h6>
                             <a href="{{ route('portal.growth') }}" class="small">Detail &amp; cetak raport</a>
                         </div>
-                        @foreach ($portal['progress']['growth'] as $reports)
+                        @forelse ($portal['progress']['growth'] as $reports)
                             @php($latest = $reports->first())
                             <div class="d-flex align-items-end gap-3 py-2 {{ $loop->last ? '' : 'border-bottom' }}">
                                 <div class="flex-grow-1 min-w-0">
@@ -116,7 +116,9 @@
                                     @endforeach
                                 </div>
                             </div>
-                        @endforeach
+                        @empty
+                            @include('portal._empty', ['icon' => 'ri-line-chart-line', 'title' => 'Belum ada nilai', 'text' => 'Grafik muncul setelah pengajar mengisi progres di akhir bulan.'])
+                        @endforelse
                     </div>
                 </div>
             </div>

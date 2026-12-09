@@ -205,6 +205,7 @@ class RoutineController extends Controller
     /**
      * Rekap bulanan per jadwal: peserta (masuk/keluar), kehadiran per tanggal, honor, dan tagihan. Bulanan = prorata
      * (harga grade ÷ pertemuan/bulan × sesi yang diikuti, maksimal harga sebulan); paket = harga penuh di bulan mulainya. ?export=1 = Excel.
+     * Ditampilkan per pengajar › Grade › jadwal; ?pengajar=id menyaring tampilan & Excel ke satu pengajar.
      */
     public function recap(Request $request): View|StreamedResponse
     {
@@ -250,17 +251,25 @@ class RoutineController extends Controller
         $rows = $rows->map(fn ($row) => [...$row, 'students' => $row['students']->map(fn ($s) => [...$s,
             'bill' => $paid[ScheduleBillingService::key($s['student']->id, $row['routine'], $month)] ?? null])]);
 
+        // Tampilan per pengajar (tab ?pengajar=id); angka tidak berubah, hanya disaring & dikelompokkan pengajar › Grade.
+        $tabs = $rows->map(fn ($row) => $row['routine']->teacher)->filter()->unique('id')->sortBy('name')->mapWithKeys(fn ($t) => [$t->id => $t->name])->all();
+        $active = array_key_exists((string) $request->query('pengajar'), $tabs) ? (string) $request->query('pengajar') : null;
+        $rows = $active ? $rows->filter(fn ($row) => $row['routine']->teacher_id === $active)->values() : $rows;
+
         if ($request->boolean('export')) {
             $date = fn ($value, $empty) => $value ? Carbon::parse($value)->format('d/m/Y') : $empty;
 
-            return XlsxExport::download('rekap-jadwal-'.$period, ['Jadwal', 'Pengajar', 'Murid', 'Masuk', 'Keluar', 'Sesi diikuti', 'Hadir', 'Tagihan', 'Status bayar', 'Honor pengajar'],
+            return XlsxExport::download('rekap-jadwal-'.$period.($active ? '-'.\Illuminate\Support\Str::slug($tabs[$active]) : ''), ['Jadwal', 'Pengajar', 'Murid', 'Masuk', 'Keluar', 'Sesi diikuti', 'Hadir', 'Tagihan', 'Status bayar', 'Honor pengajar'],
                 $rows->flatMap(fn ($row) => $row['students']->map(fn ($s) => [
                     $row['routine']->label().($row['routine']->isPackage() ? ' · Paket '.$row['routine']->done_count.'/'.$row['routine']->grade?->meetings_per_month : ''), $row['routine']->teacher?->name, $s['student']->name, $date($s['joined_on'], 'awal'), $date($s['left_on'], '-'),
                     $s['followed'], $s['present'], $s['charge'], $s['bill'] ? (Invoice::STATUS_LABELS[$s['bill']] ?? $s['bill']) : 'Belum ditagih', $s['teacher_fee'],
                 ])));
         }
 
-        return view('schedule.routines.recap', [...$this->shared($request), 'rows' => $rows, 'month' => $month]);
+        return view('schedule.routines.recap', [...$this->shared($request), 'month' => $month, 'tabs' => $tabs, 'active' => $active, 'rows' => $rows,
+            'groups' => $rows->sortBy(fn ($row) => ($row['routine']->teacher?->name ?? '~').'|'.$row['routine']->grade?->label())
+                ->groupBy(fn ($row) => (string) $row['routine']->teacher_id)
+                ->map(fn ($teacherRows) => $teacherRows->groupBy(fn ($row) => (string) $row['routine']->grade_id))]);
     }
 
 

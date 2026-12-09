@@ -169,6 +169,7 @@ test('dashboard pengajar menampilkan jumlah murid yang sudah dinilai, dashboard 
     $session = ScheduleSession::firstOrFail();
     $session->forceFill(['start_at' => $month->copy()->setTime(10, 0), 'end_at' => $month->copy()->setTime(10, 30), 'date' => $month->toDateString()])->save();
 
+    $this->actingAs($s['parentUser'])->get(route('dashboard'))->assertOk()->assertSee('Belum ada nilai');
     $this->actingAs($s['teacherUser'])->get(route('dashboard'))->assertOk()->assertSee('0 dari 1', false);
 
     (new ScheduleProgress())->forceFill(['branch_id' => $s['branch']->id, 'student_id' => $s['student']->id, 'grade_id' => $grade->id,
