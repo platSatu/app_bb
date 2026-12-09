@@ -8,7 +8,10 @@ use App\Services\Invoice\InvoiceService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
-/** Email pengingat N hari sebelum jatuh tempo (0 = di hari jatuh tempo), sesuai pengaturan kategori. Sekali per hari pengingat. */
+/**
+ * Pengingat email/WhatsApp sesuai hari pengingat kategori: N hari sebelum jatuh tempo, 0 = di hari jatuh tempo, negatif = N hari
+ * sesudah jatuh tempo (hanya invoice yang masih belum dibayar). Sekali per hari pengingat.
+ */
 class SendInvoiceReminders extends Command
 {
     protected $signature = 'invoices:remind';
@@ -23,7 +26,7 @@ class SendInvoiceReminders extends Command
             ->whereIn('branch_id', AppAccess::activeBranches('invoices'))
             ->where(fn ($q) => $q->whereNotNull('customer_email')->orWhereNotNull('customer_phone'))
             ->whereNotNull('category_id')
-            ->whereBetween('due_date', [today(), today()->addDays(60)])
+            ->whereBetween('due_date', [today()->subDays(60), today()->addDays(60)])
             ->with('category')
             ->chunkById(200, function ($items) use ($invoices, &$sent) {
                 foreach ($items as $invoice) {

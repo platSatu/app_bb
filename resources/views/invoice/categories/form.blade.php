@@ -77,22 +77,30 @@
                         @error('late_fee_flat') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
 
-                    <div class="col-12"><hr class="my-1"><h6 class="mb-0">Email ke Customer</h6></div>
+                    <div class="col-12"><hr class="my-1"><h6 class="mb-0">Tagihan & Pengingat ke Customer</h6></div>
                     <div class="col-md-6">
                         <div class="form-check form-switch mt-1">
                             <input type="hidden" name="email_enabled" value="0">
                             <input class="form-check-input" type="checkbox" role="switch" id="email_enabled" name="email_enabled" value="1" @checked(old('email_enabled', $item->email_enabled))>
-                            <label class="form-check-label" for="email_enabled">Kirim email tagihan & pengingat</label>
+                            <label class="form-check-label" for="email_enabled">Kirim tagihan & pengingat ke customer</label>
                         </div>
-                        <div class="form-text">Hanya untuk customer yang punya email.</div>
+                        <div class="form-text">Lewat email (kalau customer punya email) dan WhatsApp (kalau nomor WA cabang tersambung dan notifikasi Invoice aktif di Pengaturan Cabang).</div>
                     </div>
                     <div class="col-md-6">
                         <label for="reminder_days" class="form-label">Pengingat (hari sebelum jatuh tempo)</label>
                         <input type="text" id="reminder_days" name="reminder_days" class="form-control @error('reminder_days') is-invalid @enderror @error('reminder_days.*') is-invalid @enderror"
-                            value="{{ implode(', ', (array) old('reminder_days', $item->reminder_days ?? [])) }}" placeholder="mis. 3, 1, 0">
+                            value="{{ implode(', ', (array) old('reminder_days', array_filter($item->reminder_days ?? [], fn ($d) => $d >= 0))) }}" placeholder="mis. 3, 1, 0">
                         <div class="form-text">Pisahkan dengan koma. 0 = di hari jatuh tempo. Maksimal 5.</div>
                         @error('reminder_days') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         @error('reminder_days.*') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    </div>
+                    <div class="col-md-6 offset-md-6">
+                        <label for="reminder_after" class="form-label">Pengingat setelah jatuh tempo (hari)</label>
+                        <input type="text" id="reminder_after" name="reminder_after" class="form-control @error('reminder_after') is-invalid @enderror @error('reminder_after.*') is-invalid @enderror"
+                            value="{{ implode(', ', (array) old('reminder_after', array_map('abs', array_filter($item->reminder_days ?? [], fn ($d) => $d < 0)))) }}" placeholder="mis. 1, 3, 7">
+                        <div class="form-text">Untuk tagihan yang belum dibayar. Kosongkan kalau tidak perlu. Maksimal 5.</div>
+                        @error('reminder_after') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        @error('reminder_after.*') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
 
                     <div class="col-12">

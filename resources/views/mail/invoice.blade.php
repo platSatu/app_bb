@@ -20,7 +20,9 @@ Dibayar pada {{ $invoice->paid_at?->translatedFormat('d F Y H:i') }}. Simpan ema
 # {{ $kind === 'reminder' ? 'Pengingat tagihan' : 'Tagihan baru untuk Anda' }}
 
 Halo **{{ $invoice->customer_name }}**,
-@if ($kind === 'reminder')
+@if ($kind === 'reminder' && $invoice->isOverdue())
+tagihan berikut sudah melewati jatuh tempo. Mohon dapat segera diselesaikan:
+@elseif ($kind === 'reminder')
 ini pengingat ramah untuk tagihan yang belum dibayar:
 @else
 ada tagihan baru dari **{{ $invoice->company?->name }}**:

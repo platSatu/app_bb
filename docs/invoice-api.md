@@ -163,7 +163,7 @@ Base URL: `{{BASE_URL}}/api/v1`
 | `customer.name` | ya | Nama customer. |
 | `customer.email` | tidak | Untuk email tagihan/bukti bayar. Disarankan diisi. |
 | `customer.phone` | tidak | Nomor WhatsApp, mis. `081234567890`. |
-| `due_date` | tidak | Jatuh tempo `YYYY-MM-DD` (hanya informasi, tanpa denda). |
+| `due_date` | tidak | Jatuh tempo `YYYY-MM-DD` (hanya informasi, tanpa denda dan tanpa pengingat otomatis). |
 | `expiry_minutes` | tidak | Masa berlaku invoice, 5–43200 menit. Default {{EXPIRY}} menit. Lewat dari ini invoice menjadi `expired`. |
 | `return_url` | tidak | Halaman website Anda setelah bayar (mode redirect). |
 | `send_email` | tidak | `true` = bizbos mengirim email tagihan berisi link bayar ke `customer.email`. |

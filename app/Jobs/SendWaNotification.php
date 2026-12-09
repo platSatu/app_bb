@@ -77,9 +77,14 @@ class SendWaNotification implements ShouldQueue
             ? "Halo {$invoice->customer_name}, terima kasih! Pembayaran invoice {$invoice->number} sudah kami terima.\n\n"
                 ."{$invoice->description}\nTotal dibayar: {$rp($invoice->paid_amount)}\n"
                 .'Dibayar pada '.$invoice->paid_at?->translatedFormat('d F Y H:i').".\n\nSimpan pesan ini sebagai bukti pembayaran.\n\nSalam,\n{$company}"
-            : "Halo {$invoice->customer_name}, ".($kind === 'reminder' ? 'ini pengingat ramah untuk tagihan yang belum dibayar:' : "ada tagihan baru dari {$company}:")."\n\n"
+            : "Halo {$invoice->customer_name}, ".match (true) {
+                $kind !== 'reminder' => "ada tagihan baru dari {$company}:",
+                $invoice->isOverdue() => 'tagihan berikut sudah melewati jatuh tempo. Mohon dapat segera diselesaikan:',
+                default => 'ini pengingat ramah untuk tagihan yang belum dibayar:',
+            }."\n\n"
                 ."Nomor: {$invoice->number}\n{$invoice->description}: {$rp($invoice->amount)}\n"
                 .($invoice->due_date ? 'Jatuh tempo: '.$invoice->due_date->translatedFormat('d F Y')."\n" : '')
+                .($kind === 'reminder' && ($fee = $invoice->currentLateFee()) > 0 ? "Denda keterlambatan: {$rp($fee)}\n" : '')
                 ."\nBayar lewat link ini (virtual account, QRIS, atau e-wallet):\n{$invoice->payUrl()}\n\n"
                 ."Abaikan pesan ini kalau sudah membayar.\n\nSalam,\n{$company}";
 

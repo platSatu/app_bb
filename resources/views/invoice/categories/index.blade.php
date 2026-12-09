@@ -54,7 +54,7 @@
                                 <td class="small">
                                     @if ($item->email_enabled)
                                         <i class="ri-mail-check-line text-success"></i> Aktif
-                                        @if ($item->reminder_days) <div class="text-muted">Pengingat H-{{ implode(', H-', $item->reminder_days) }}</div> @endif
+                                        @if ($item->reminder_days) <div class="text-muted">Pengingat {{ collect($item->reminder_days)->map(fn ($d) => $d < 0 ? 'H+'.abs($d) : 'H-'.$d)->implode(', ') }}</div> @endif
                                     @else
                                         <span class="text-muted">Tidak</span>
                                     @endif

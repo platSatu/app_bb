@@ -180,9 +180,12 @@ class CategoryController extends Controller
 
     private function validated(Request $request, InvoiceCategory $category): array
     {
+        $days = fn (string $field) => collect(preg_split('/[\s,;]+/', (string) $request->input($field), -1, PREG_SPLIT_NO_EMPTY))
+            ->map(fn ($d) => is_numeric($d) ? (int) $d : $d)->unique()->values()->all();
         $request->merge([
             'prefix' => strtoupper(trim((string) $request->input('prefix'))),
-            'reminder_days' => collect(preg_split('/[\s,;]+/', (string) $request->input('reminder_days'), -1, PREG_SPLIT_NO_EMPTY))->map(fn ($d) => is_numeric($d) ? (int) $d : $d)->unique()->values()->all(),
+            'reminder_days' => $days('reminder_days'),
+            'reminder_after' => $days('reminder_after'),
         ]);
 
         $data = $request->validate([
@@ -197,10 +200,16 @@ class CategoryController extends Controller
             'email_enabled' => ['nullable', 'boolean'],
             'reminder_days' => ['array', 'max:5'],
             'reminder_days.*' => ['integer', 'min:0', 'max:60'],
+            'reminder_after' => ['array', 'max:5'],
+            'reminder_after.*' => ['integer', 'min:1', 'max:60'],
             'status' => ['required', Rule::in(array_keys(InvoiceCategory::STATUS_LABELS))],
-        ], ['name.unique' => 'Kategori dengan nama ini sudah ada.', 'prefix.regex' => 'Prefix 2–10 huruf besar/angka, mis. INV atau SPP.', 'reminder_days.*.integer' => 'Hari pengingat diisi angka, pisahkan dengan koma.'], [
-            'late_fee_flat' => 'nominal denda', 'late_fee_percent' => 'persen denda', 'late_fee_percent_days' => 'batas hari persen', 'reminder_days' => 'hari pengingat',
+        ], ['name.unique' => 'Kategori dengan nama ini sudah ada.', 'prefix.regex' => 'Prefix 2–10 huruf besar/angka, mis. INV atau SPP.', 'reminder_days.*.integer' => 'Hari pengingat diisi angka, pisahkan dengan koma.', 'reminder_after.*.integer' => 'Hari pengingat diisi angka, pisahkan dengan koma.'], [
+            'late_fee_flat' => 'nominal denda', 'late_fee_percent' => 'persen denda', 'late_fee_percent_days' => 'batas hari persen', 'reminder_days' => 'hari pengingat', 'reminder_after' => 'hari pengingat setelah jatuh tempo',
         ]);
+
+        // Setelah jatuh tempo disimpan negatif di kolom yang sama: 3 -> -3 (H+3). Sebelum/hari H tetap 0 ke atas.
+        $data['reminder_days'] = [...$data['reminder_days'] ?? [], ...array_map(fn ($d) => -$d, $data['reminder_after'] ?? [])];
+        unset($data['reminder_after']);
 
         return [...$data, 'email_enabled' => $request->boolean('email_enabled'), 'late_fee_flat' => (int) ($data['late_fee_flat'] ?? 0), 'late_fee_percent' => (float) ($data['late_fee_percent'] ?? 0)];
     }
