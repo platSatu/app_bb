@@ -70,5 +70,12 @@
 {{-- Lightbox media --}}
 <div class="wa-modal-overlay d-none wa-lightbox-overlay" id="wa-media-lightbox-overlay">
     <button type="button" class="wa-lightbox-close" id="wa-media-lightbox-close" title="Tutup"><i class="ri-close-line"></i></button>
+    {{-- Slider: panah / keyboard ← → / geser di HP; unduh foto sebagai PNG. --}}
+    <div class="wa-lightbox-bar">
+        <span id="wa-media-lightbox-count"></span>
+        <button type="button" class="wa-lightbox-btn" id="wa-media-lightbox-download" title="Unduh"><i class="ri-download-2-line"></i> Unduh</button>
+    </div>
+    <button type="button" class="wa-lightbox-nav wa-lightbox-prev" id="wa-media-lightbox-prev" title="Sebelumnya" aria-label="Foto sebelumnya"><i class="ri-arrow-left-s-line"></i></button>
     <div class="wa-lightbox-content" id="wa-media-lightbox-content"></div>
+    <button type="button" class="wa-lightbox-nav wa-lightbox-next" id="wa-media-lightbox-next" title="Berikutnya" aria-label="Foto berikutnya"><i class="ri-arrow-right-s-line"></i></button>
 </div>

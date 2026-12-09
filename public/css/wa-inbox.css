@@ -124,7 +124,15 @@
 .wa-lightbox-close { position: absolute; top: 16px; right: 16px; width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255,255,255,0.15); color: #fff; font-size: 1.4rem; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .wa-lightbox-close:hover { background: rgba(255,255,255,0.3); }
 .wa-lightbox-content { max-width: 92vw; max-height: 92vh; display: flex; align-items: center; justify-content: center; }
-.wa-lightbox-content img, .wa-lightbox-content video { max-width: 92vw; max-height: 92vh; border-radius: 6px; object-fit: contain; }
+.wa-lightbox-content img, .wa-lightbox-content video { max-width: 92vw; max-height: 84vh; border-radius: 6px; object-fit: contain; }
+.wa-lightbox-bar { position: absolute; top: 16px; left: 16px; right: 72px; display: flex; align-items: center; gap: 12px; color: #fff; font-size: .9rem; }
+.wa-lightbox-btn { border: none; border-radius: 20px; padding: 8px 14px; background: rgba(255,255,255,0.15); color: #fff; cursor: pointer; }
+.wa-lightbox-btn:hover, .wa-lightbox-nav:hover { background: rgba(255,255,255,0.3); }
+.wa-lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; border: none; background: rgba(255,255,255,0.15); color: #fff; font-size: 1.8rem; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.wa-lightbox-prev { left: 16px; } .wa-lightbox-next { right: 16px; }
+@media (max-width: 576px) { .wa-lightbox-nav { width: 40px; height: 40px; background: rgba(0,0,0,0.35); } .wa-lightbox-prev { left: 6px; } .wa-lightbox-next { right: 6px; } }
+/* Seret file ke percakapan */
+.wa-col-thread.wa-drop-active::after { content: "Lepas untuk melampirkan"; position: absolute; inset: 8px; z-index: 50; border: 3px dashed var(--bs-primary, #e11d48); border-radius: 12px; background: rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 1.1rem; color: var(--bs-primary, #e11d48); pointer-events: none; }
 
 .wa-chat-list { flex: 1 1 auto; overflow-y: auto; }
 .wa-chat-list-empty { padding: 32px 16px; text-align: center; color: #9ca3af; font-size: 0.85rem; }

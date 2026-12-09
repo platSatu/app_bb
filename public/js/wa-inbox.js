@@ -262,7 +262,10 @@
             img.loading = 'lazy';
             img.alt = msg.media_name || 'Gambar';
             img.style.cursor = 'zoom-in';
-            img.addEventListener('click', function () { openLightbox(url, 'image'); });
+            img.addEventListener('click', function () {
+                var images = Array.prototype.slice.call(threadBodyEl.querySelectorAll('img.wa-msg-image'));
+                openLightbox(url, 'image', images.map(function (i) { return { url: i.src, kind: 'image' }; }), images.indexOf(img));
+            });
             img.addEventListener('error', function () {
                 var retry = el('div', 'wa-msg-media-missing');
                 retry.append(el('i', 'ri-image-line'), el('span', null, 'Foto belum bisa dimuat, ketuk untuk coba lagi'));
@@ -575,8 +578,24 @@
 
     // ---------- attachments ----------
     $('wa-attach-btn').addEventListener('click', function () { attachInputEl.click(); });
-    attachInputEl.addEventListener('change', function () {
-        var file = attachInputEl.files && attachInputEl.files[0];
+    attachInputEl.addEventListener('change', function () { pickFile(attachInputEl.files && attachInputEl.files[0]); });
+
+    // Seret file ke percakapan = sama seperti tombol lampiran.
+    var threadColEl = threadBodyEl.parentElement;
+    var dragDepth = 0;
+    function draggingFiles(e) { return active && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') > -1; }
+    threadColEl.addEventListener('dragenter', function (e) { if (!draggingFiles(e)) return; e.preventDefault(); dragDepth++; threadColEl.classList.add('wa-drop-active'); });
+    threadColEl.addEventListener('dragover', function (e) { if (draggingFiles(e)) e.preventDefault(); });
+    threadColEl.addEventListener('dragleave', function () { if (--dragDepth <= 0) { dragDepth = 0; threadColEl.classList.remove('wa-drop-active'); } });
+    threadColEl.addEventListener('drop', function (e) {
+        dragDepth = 0;
+        threadColEl.classList.remove('wa-drop-active');
+        if (!draggingFiles(e)) return;
+        e.preventDefault();
+        pickFile(e.dataTransfer.files[0]);
+    });
+
+    function pickFile(file) {
         if (!file) return;
         if (file.size > 64 * 1024 * 1024) {
             attachInputEl.value = '';
@@ -588,7 +607,7 @@
         attachPreviewEl.classList.add('show');
         sendInputEl.placeholder = 'Tambahkan keterangan (opsional)...';
         sendInputEl.focus();
-    });
+    }
     $('wa-attach-preview-cancel').addEventListener('click', clearAttach);
 
     function clearAttach() {
@@ -980,7 +999,7 @@
                     media.src = item.media_url;
                     if (type === 'video') media.muted = true; else media.loading = 'lazy';
                     box.appendChild(media);
-                    box.addEventListener('click', function (e) { e.preventDefault(); openLightbox(item.media_url, type); });
+                    box.addEventListener('click', function (e) { e.preventDefault(); openLightbox(item.media_url, type, items.map(function (i) { return { url: i.media_url, kind: type }; })); });
                 }
                 grid.appendChild(box);
             });
@@ -1009,18 +1028,69 @@
     $('wa-thread-back-btn').addEventListener('click', function () { shellEl.classList.remove('wa-mobile-chat-open'); });
 
     // ---------- lightbox ----------
-    function openLightbox(url, kind) {
-        lightboxContentEl.innerHTML = '';
-        var media = el(kind === 'video' ? 'video' : 'img');
-        media.src = url;
-        if (kind === 'video') { media.controls = true; media.autoplay = true; }
-        lightboxContentEl.appendChild(media);
+    // Slider: gallery = foto/video lain di chat atau tab Media yang sama; ← → / geser untuk pindah.
+    var gallery = [];
+    var galleryIndex = 0;
+    function openLightbox(url, kind, list, index) {
+        gallery = list && list.length ? list : [{ url: url, kind: kind }];
+        galleryIndex = index >= 0 && index < gallery.length ? index : Math.max(0, gallery.findIndex(function (item) { return item.url === url; }));
+        showLightbox();
         lightboxEl.classList.remove('d-none');
     }
+    function showLightbox() {
+        var item = gallery[galleryIndex];
+        lightboxContentEl.innerHTML = '';
+        var media = el(item.kind === 'video' ? 'video' : 'img');
+        media.src = item.url;
+        if (item.kind === 'video') { media.controls = true; media.autoplay = true; }
+        lightboxContentEl.appendChild(media);
+        $('wa-media-lightbox-count').textContent = gallery.length > 1 ? (galleryIndex + 1) + ' / ' + gallery.length : '';
+        $('wa-media-lightbox-prev').classList.toggle('d-none', gallery.length < 2);
+        $('wa-media-lightbox-next').classList.toggle('d-none', gallery.length < 2);
+    }
+    function stepLightbox(step) {
+        if (gallery.length < 2) return;
+        galleryIndex = (galleryIndex + step + gallery.length) % gallery.length;
+        showLightbox();
+    }
     function closeLightbox() { lightboxEl.classList.add('d-none'); lightboxContentEl.innerHTML = ''; }
+    /** Foto diunduh sebagai PNG (digambar ulang di canvas); video apa adanya. */
+    function downloadLightbox() {
+        var item = gallery[galleryIndex];
+        var name = 'foto-' + ((active && (active.name || active.title)) || 'chat').toString().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() + '-' + new Date().toISOString().slice(0, 10);
+        var save = function (href, ext) { var a = el('a'); a.href = href; a.download = name + ext; document.body.appendChild(a); a.click(); a.remove(); };
+        if (item.kind === 'video') return save(item.url, '.mp4');
+        var img = lightboxContentEl.querySelector('img');
+        var canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        canvas.toBlob(function (blob) {
+            if (!blob) return toast('Foto belum bisa diunduh, coba lagi.', 'warning');
+            var href = URL.createObjectURL(blob);
+            save(href, '.png');
+            setTimeout(function () { URL.revokeObjectURL(href); }, 1000);
+        }, 'image/png');
+    }
     $('wa-media-lightbox-close').addEventListener('click', closeLightbox);
+    $('wa-media-lightbox-prev').addEventListener('click', function () { stepLightbox(-1); });
+    $('wa-media-lightbox-next').addEventListener('click', function () { stepLightbox(1); });
+    $('wa-media-lightbox-download').addEventListener('click', downloadLightbox);
     lightboxEl.addEventListener('click', function (e) { if (e.target === lightboxEl) closeLightbox(); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !lightboxEl.classList.contains('d-none')) closeLightbox(); });
+    document.addEventListener('keydown', function (e) {
+        if (lightboxEl.classList.contains('d-none')) return;
+        if (e.key === 'Escape') closeLightbox();
+        if (e.key === 'ArrowLeft') stepLightbox(-1);
+        if (e.key === 'ArrowRight') stepLightbox(1);
+    });
+    var touchX = null;
+    lightboxEl.addEventListener('touchstart', function (e) { touchX = e.touches[0].clientX; }, { passive: true });
+    lightboxEl.addEventListener('touchend', function (e) {
+        if (touchX === null) return;
+        var dx = e.changedTouches[0].clientX - touchX;
+        touchX = null;
+        if (Math.abs(dx) > 50) stepLightbox(dx < 0 ? 1 : -1);
+    });
 
     // ---------- search in thread ----------
     var searchBarEl = $('wa-thread-search-bar');

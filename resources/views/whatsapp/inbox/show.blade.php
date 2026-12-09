@@ -4,7 +4,7 @@
 @section('page-section', 'WhatsApp')
 
 @push('styles')
-    <link rel="stylesheet" href="{{ asset('css/wa-inbox.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/wa-inbox.css') }}?v={{ filemtime(public_path('css/wa-inbox.css')) }}">
 @endpush
 
 @section('content')
