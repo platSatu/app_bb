@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Portal\Concerns\InPortal;
+use App\Http\Controllers\Portal\ProgressController as PortalProgress;
 use App\Http\Controllers\Portal\TeachingController;
 use App\Models\CatalogOrder;
 use App\Models\BankAccount;
@@ -12,9 +13,11 @@ use App\Models\Invoice;
 use App\Models\InvoiceCategory;
 use App\Models\SchedulePortalRequest;
 use App\Models\ScheduleGrade;
+use App\Models\ScheduleProgress;
 use App\Models\ScheduleRoutine;
 use App\Models\ScheduleSession;
 use App\Models\ScheduleStudent;
+use App\Models\ScheduleTeacher;
 use App\Models\TicketOrder;
 use App\Models\UserCompany;
 use App\Models\User;
@@ -77,12 +80,9 @@ class DashboardController extends Controller
         $studentIds = $students->modelKeys();
         $teachers = $this->teachers($user);
         $teacherIds = $teachers->modelKeys();
-        // Branch yang punya Grade dengan progres aktif: kartu dashboard memberi jalan pintas ke menu progres.
-        $progress = ScheduleGrade::whereIn('branch_id', $students->pluck('branch_id')->merge($teachers->pluck('branch_id'))->unique())
-            ->where('progress->enabled', true)->distinct()->pluck('branch_id');
 
         return [
-            'progress' => ['teacher' => $teachers->pluck('branch_id')->intersect($progress)->isNotEmpty(), 'student' => $students->pluck('branch_id')->intersect($progress)->isNotEmpty()],
+            'progress' => $this->progressCards($students, $teachers),
             'roles' => ['student' => $studentIds !== [], 'teacher' => $teacherIds !== [], 'payer' => $user->portalRoles()['payer']],
             'requests' => SchedulePortalRequest::with('branch:id,name')->where('user_id', $user->getKey())
                 ->where(fn ($q) => $q->where('status', SchedulePortalRequest::STATUS_PENDING)
@@ -98,6 +98,29 @@ class DashboardController extends Controller
             'cards' => $students->where('status', ScheduleStudent::STATUS_ACTIVE)->map(fn (ScheduleStudent $s) => [
                 'student' => $s, 'qr' => app(QrCodeGenerator::class)->dataUri($s->qrCode(), 5),
             ])->values(),
+        ];
+    }
+
+    /**
+     * Kartu progres murid di dashboard, hanya untuk branch yang punya Grade dengan progres aktif.
+     * Pengajar: berapa murid yang sudah dinilai bulan ini. Murid / orang tua: grafik ringkas per Grade (yang boleh tampil).
+     */
+    private function progressCards(Collection $students, Collection $teachers): array
+    {
+        $branches = ScheduleGrade::whereIn('branch_id', $students->pluck('branch_id')->merge($teachers->pluck('branch_id'))->unique())
+            ->where('progress->enabled', true)->distinct()->pluck('branch_id');
+        $teacherIds = $teachers->where('status', ScheduleTeacher::STATUS_ACTIVE)->whereIn('branch_id', $branches)->modelKeys();
+        $studentIds = $students->whereIn('branch_id', $branches)->modelKeys();
+        $month = PortalProgress::defaultMonth();
+        [$rows, $filled] = $teacherIds ? PortalProgress::toFill($teacherIds, $month) : [collect(), collect()];
+
+        return [
+            'teacher' => $teacherIds !== [],
+            'month' => $month,
+            'total' => $rows->count(),
+            'done' => $rows->filter(fn ($a) => isset($filled[$a->student_id.'|'.$a->session->grade_id]))->count(),
+            'student' => $studentIds !== [],
+            'growth' => $studentIds ? ScheduleProgress::history($studentIds, true) : collect(),
         ];
     }
 

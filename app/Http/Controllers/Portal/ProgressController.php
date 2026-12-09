@@ -28,14 +28,7 @@ class ProgressController extends Controller
     public function index(Request $request): View
     {
         $month = $this->month($request);
-        $rows = $this->taught($request, $month)->get()
-            ->filter(fn ($a) => $a->session?->grade?->progressOn())
-            ->unique(fn ($a) => $a->student_id.'|'.$a->session->grade_id)
-            ->sortBy(fn ($a) => $a->session->grade->label().'|'.$a->student?->name)
-            ->values();
-
-        $filled = ScheduleProgress::whereIn('student_id', $rows->pluck('student_id'))->whereDate('period', $month->toDateString())
-            ->get(['student_id', 'grade_id'])->map(fn ($r) => $r->student_id.'|'.$r->grade_id)->flip();
+        [$rows, $filled] = self::toFill($this->activeTeacherIds($request), $month);
 
         return view('portal.progress.index', [
             'groups' => $rows->groupBy(fn ($a) => $a->session->grade->label()),
@@ -87,11 +80,38 @@ class ProgressController extends Controller
         ]);
     }
 
-    /** Absensi murid di sesi pengajar ini pada bulan tersebut (bukan sesi batal). */
-    private function taught(Request $request, Carbon $month): Builder
+    /**
+     * Murid yang perlu dinilai pengajar ini pada bulan tersebut (satu baris per murid per Grade aktif-progres) dan
+     * yang sudah diisi ["murid|grade" => ...]. Dipakai halaman ini & kartu dashboard pengajar.
+     */
+    public static function toFill(array $teacherIds, Carbon $month): array
     {
-        $ids = $this->teachers($request->user())->where('status', ScheduleTeacher::STATUS_ACTIVE)->modelKeys();
+        $rows = self::taught($teacherIds, $month)->get()
+            ->filter(fn ($a) => $a->session?->grade?->progressOn())
+            ->unique(fn ($a) => $a->student_id.'|'.$a->session->grade_id)
+            ->sortBy(fn ($a) => $a->session->grade->label().'|'.$a->student?->name)
+            ->values();
 
+        $filled = ScheduleProgress::whereIn('student_id', $rows->pluck('student_id'))->whereDate('period', $month->toDateString())
+            ->get(['student_id', 'grade_id'])->map(fn ($r) => $r->student_id.'|'.$r->grade_id)->flip();
+
+        return [$rows, $filled];
+    }
+
+    /** Bulan yang dinilai bila tidak dipilih: sampai tanggal 5 masih bulan lalu. */
+    public static function defaultMonth(): Carbon
+    {
+        return today()->day <= 5 ? today()->subMonthNoOverflow()->startOfMonth() : today()->startOfMonth();
+    }
+
+    private function activeTeacherIds(Request $request): array
+    {
+        return $this->teachers($request->user())->where('status', ScheduleTeacher::STATUS_ACTIVE)->modelKeys();
+    }
+
+    /** Absensi murid di sesi pengajar-pengajar ini pada bulan tersebut (bukan sesi batal). */
+    private static function taught(array $ids, Carbon $month): Builder
+    {
         return ScheduleAttendance::whereHas('session', fn ($q) => $q->whereIn('teacher_id', $ids)
             ->where('status', '!=', ScheduleSession::STATUS_CANCELLED)
             ->whereBetween('start_at', [$month, $month->copy()->endOfMonth()]))
@@ -102,7 +122,7 @@ class ProgressController extends Controller
     /** Murid ini harus diajar pengajar ini di Grade ini bulan itu, dan progres Grade-nya aktif; selain itu 404. */
     private function forStudent(Request $request, Carbon $month, string $grade, string $student): Collection
     {
-        $attendances = $this->taught($request, $month)->where('student_id', $student)
+        $attendances = self::taught($this->activeTeacherIds($request), $month)->where('student_id', $student)
             ->whereHas('session', fn ($q) => $q->where('grade_id', $grade))
             ->get()
             ->sortBy(fn ($a) => $a->session->start_at)
@@ -119,7 +139,7 @@ class ProgressController extends Controller
         $wanted = (string) ($request->query('bulan') ?? $request->input('bulan'));
 
         return collect($this->months())->first(fn ($m) => $m->format('Y-m') === $wanted)
-            ?? (today()->day <= 5 ? today()->subMonthNoOverflow()->startOfMonth() : today()->startOfMonth());
+            ?? self::defaultMonth();
     }
 
     private function months(): array

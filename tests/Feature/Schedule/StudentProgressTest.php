@@ -159,3 +159,21 @@ test('murid / orang tua hanya melihat & mencetak, dan hanya Grade yang diizinkan
     $this->actingAs($s['branch']->user)->put(route('schedules.grades.update', $grade), sptSettings($s, ['progress_parent' => 0, 'aspects' => sptKeep($grade)]));
     $this->actingAs($s['parentUser'])->get(route('portal.growth'))->assertOk()->assertDontSee('Siap naik level');
 });
+
+test('dashboard pengajar menampilkan jumlah murid yang sudah dinilai, dashboard murid menampilkan grafik ringkas', function () {
+    $s = sptSetup();
+    $grade = sptEnable($s);
+    $month = App\Http\Controllers\Portal\ProgressController::defaultMonth();
+
+    // Sesi di bulan yang sedang dinilai (sampai tanggal 5 masih bulan lalu).
+    $session = ScheduleSession::firstOrFail();
+    $session->forceFill(['start_at' => $month->copy()->setTime(10, 0), 'end_at' => $month->copy()->setTime(10, 30), 'date' => $month->toDateString()])->save();
+
+    $this->actingAs($s['teacherUser'])->get(route('dashboard'))->assertOk()->assertSee('0 dari 1', false);
+
+    (new ScheduleProgress())->forceFill(['branch_id' => $s['branch']->id, 'student_id' => $s['student']->id, 'grade_id' => $grade->id,
+        'period' => $month->toDateString(), 'scores' => array_fill_keys(array_keys($grade->progressAspects()), 3)])->save();
+
+    $this->get(route('dashboard'))->assertOk()->assertSee('1 dari 1', false);
+    $this->actingAs($s['parentUser'])->get(route('dashboard'))->assertOk()->assertSee('Perkembangan')->assertSee('100%');
+});

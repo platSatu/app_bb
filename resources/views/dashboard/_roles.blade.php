@@ -33,10 +33,11 @@
                             <i class="ri-arrow-right-line ms-auto"></i>
                         </a>
                     @endif
-                    @if ($portal['progress']['teacher'])
-                        <a href="{{ route('portal.progress') }}" class="alert alert-light border d-flex align-items-center gap-2 py-2 text-decoration-none">
-                            <i class="ri-bar-chart-box-line fs-5 text-primary"></i>
-                            <span>Isi progres murid akhir bulan</span>
+                    @if ($portal['progress']['teacher'] && $portal['progress']['total'])
+                        @php($p = $portal['progress'])
+                        <a href="{{ route('portal.progress', ['bulan' => $p['month']->format('Y-m')]) }}" class="alert {{ $p['done'] < $p['total'] ? 'alert-warning' : 'alert-success' }} d-flex align-items-center gap-2 py-2 text-decoration-none">
+                            <i class="ri-bar-chart-box-line fs-5"></i>
+                            <span>Progres {{ $p['month']->translatedFormat('F') }}: <strong>{{ $p['done'] }} dari {{ $p['total'] }}</strong> murid sudah dinilai.{{ $p['done'] < $p['total'] ? ' Isi sekarang' : '' }}</span>
                             <i class="ri-arrow-right-line ms-auto"></i>
                         </a>
                     @endif
@@ -68,13 +69,6 @@
                         <h6 class="mb-0"><i class="ri-calendar-event-line text-primary me-1"></i> Les Berikutnya</h6>
                         <a href="{{ route('portal.schedule') }}" class="small">Lihat semua</a>
                     </div>
-                    @if ($portal['progress']['student'])
-                        <a href="{{ route('portal.growth') }}" class="alert alert-light border d-flex align-items-center gap-2 py-2 text-decoration-none">
-                            <i class="ri-line-chart-line fs-5 text-primary"></i>
-                            <span>Lihat perkembangan &amp; cetak raport</span>
-                            <i class="ri-arrow-right-line ms-auto"></i>
-                        </a>
-                    @endif
                     @forelse ($portal['lessons'] as $session)
                         <div class="d-flex align-items-center gap-3 py-2 {{ $loop->last ? '' : 'border-bottom' }}">
                             <div class="text-center bg-primary-subtle text-primary rounded-3 py-1" style="width:52px">
@@ -98,6 +92,35 @@
                 </div>
             </div>
         </div>
+
+        @if ($portal['progress']['growth']->isNotEmpty())
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h6 class="mb-0"><i class="ri-line-chart-line text-primary me-1"></i> Perkembangan</h6>
+                            <a href="{{ route('portal.growth') }}" class="small">Detail &amp; cetak raport</a>
+                        </div>
+                        @foreach ($portal['progress']['growth'] as $reports)
+                            @php($latest = $reports->first())
+                            <div class="d-flex align-items-end gap-3 py-2 {{ $loop->last ? '' : 'border-bottom' }}">
+                                <div class="flex-grow-1 min-w-0">
+                                    <div class="fw-semibold text-truncate">{{ $latest->grade->label() }}</div>
+                                    <div class="small text-muted text-truncate">
+                                        {{ $portal['multiChild'] ? $latest->student?->name.' · ' : '' }}{{ $latest->period->translatedFormat('F') }}: {{ $latest->average() ?? '-' }}%
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-end gap-1" style="height: 40px" aria-hidden="true">
+                                    @foreach ($reports->take(6)->reverse() as $report)
+                                        <div class="rounded-top" style="width: 10px; height: {{ max(3, round(($report->average() ?? 0) * 0.4)) }}px; background: var(--bs-primary); opacity: {{ $loop->last ? 1 : 0.45 }}"></div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+        @endif
 
         @if ($portal['cards']->isNotEmpty())
             <div class="col-lg-6">
