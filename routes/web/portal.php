@@ -3,6 +3,7 @@
 use App\Http\Controllers\Portal\ArrivalController;
 use App\Http\Controllers\Portal\JoinController;
 use App\Http\Controllers\Portal\PortalController;
+use App\Http\Controllers\Portal\ProgressController;
 use App\Http\Controllers\Portal\TeachingController;
 use App\Http\Controllers\Schedule\PortalAdminController;
 use Illuminate\Support\Facades\Route;
@@ -39,6 +40,7 @@ Route::middleware(['signed', 'throttle:30,1'])->prefix('absen-datang/{session}')
 Route::middleware('auth')->prefix('portal')->name('portal.')->group(function () {
     Route::get('jadwal', [PortalController::class, 'schedule'])->name('schedule');
     Route::get('kehadiran', [PortalController::class, 'attendance'])->name('attendance');
+    Route::get('perkembangan', [ProgressController::class, 'children'])->name('growth');
 
     Route::get('mengajar', [TeachingController::class, 'index'])->name('teaching');
     Route::get('absen', [TeachingController::class, 'pending'])->name('absen');
@@ -46,4 +48,9 @@ Route::middleware('auth')->prefix('portal')->name('portal.')->group(function () 
     Route::post('scan-absen', [TeachingController::class, 'checkIn'])->middleware('throttle:60,1')->name('scan.store');
     Route::get('absen/{session}', [TeachingController::class, 'show'])->name('absen.show');
     Route::put('absen/{session}', [TeachingController::class, 'save'])->middleware('throttle:60,1')->name('absen.save');
+
+    // Progres murid akhir bulan (pengajar).
+    Route::get('progres', [ProgressController::class, 'index'])->name('progress');
+    Route::get('progres/{subject}/{student}', [ProgressController::class, 'edit'])->whereUuid(['subject', 'student'])->name('progress.edit');
+    Route::put('progres/{subject}/{student}', [ProgressController::class, 'save'])->whereUuid(['subject', 'student'])->middleware('throttle:60,1')->name('progress.save');
 });

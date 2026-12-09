@@ -1,4 +1,5 @@
 <a href="{{ route($routes.'.routines.index', ['student' => $item->id]) }}" class="btn btn-sm rounded-pill btn-outline-primary"><i class="ri-calendar-2-line"></i> Jadwal</a>
+<a href="{{ route($routes.'.students.progress', $item) }}" class="btn btn-sm rounded-pill btn-outline-primary"><i class="ri-line-chart-line"></i> Progres</a>
 @if ($item->isActive())
     {{-- Kartu absen QR: dibuka/dicetak di sini, atau dikirim ke email & WhatsApp murid. --}}
     @php($waAuto = $canManage && $item->phone && isset(\App\Http\Controllers\Schedule\StudentController::waDevices()[$item->branch_id]))

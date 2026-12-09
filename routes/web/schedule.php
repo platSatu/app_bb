@@ -3,6 +3,7 @@
 use App\Http\Controllers\Schedule\CategoryController;
 use App\Http\Controllers\Schedule\GradeController;
 use App\Http\Controllers\Schedule\NotificationController;
+use App\Http\Controllers\Schedule\ProgressController;
 use App\Http\Controllers\Schedule\RescheduleController;
 use App\Http\Controllers\Schedule\RoomController;
 use App\Http\Controllers\Schedule\RoutineController;
@@ -53,6 +54,11 @@ $studentCard = function () {
     Route::post('students/{student}/card', [StudentController::class, 'sendCard'])->middleware('throttle:20,1')->name('students.card');
 };
 
+// Progres murid: hanya dilihat admin; nilainya diisi pengajar dari portal.
+$studentRead = function () {
+    Route::get('students/{student}/progres', [ProgressController::class, 'show'])->name('students.progress');
+};
+
 $sessionWrite = function () {
     Route::put('sessions/{session}/attendance', [SessionController::class, 'attendance'])->middleware('throttle:60,1')->name('sessions.attendance');
     Route::post('sessions/{session}/cancel', [SessionController::class, 'cancel'])->middleware('throttle:30,1')->name('sessions.cancel');
@@ -60,8 +66,9 @@ $sessionWrite = function () {
     Route::post('sessions/{session}/attendances/{attendance}/makeup', [SessionController::class, 'makeup'])->middleware('throttle:30,1')->name('sessions.makeup');
 };
 
-Route::middleware('auth')->prefix('schedules')->name('schedules.')->group(function () use ($resources, $sessionRead, $sessionWrite, $routineRead, $routineWrite, $studentCard) {
+Route::middleware('auth')->prefix('schedules')->name('schedules.')->group(function () use ($resources, $sessionRead, $sessionWrite, $routineRead, $routineWrite, $studentCard, $studentRead) {
     Route::middleware('permission:schedules.students')->group($studentCard);
+    Route::middleware('permission:schedules.students')->group($studentRead);
 
     Route::middleware('permission:schedules.routines')->group(function () use ($routineRead, $routineWrite) {
         $routineRead();
@@ -91,8 +98,9 @@ Route::middleware('auth')->prefix('schedules')->name('schedules.')->group(functi
     });
 });
 
-Route::middleware(['auth', 'superadmin'])->prefix('superadmin/schedules')->name('superadmin.schedules.')->group(function () use ($resources, $sessionRead, $sessionWrite, $routineRead, $routineWrite, $studentCard) {
+Route::middleware(['auth', 'superadmin'])->prefix('superadmin/schedules')->name('superadmin.schedules.')->group(function () use ($resources, $sessionRead, $sessionWrite, $routineRead, $routineWrite, $studentCard, $studentRead) {
     Route::middleware('permission:superadmin.schedules,view')->group($routineRead);
+    Route::middleware('permission:superadmin.schedules,view')->group($studentRead);
     Route::middleware('permission:superadmin.schedules,manage')->group($routineWrite);
     Route::middleware('permission:superadmin.schedules,manage')->group($studentCard);
 
