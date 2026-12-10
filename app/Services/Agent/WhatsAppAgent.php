@@ -96,7 +96,12 @@ class WhatsAppAgent
     public function claim(WaChat $chat, WaMessage $message): ?BotReply
     {
         // Cek pertama: nomor customer langsung keluar (hasil disimpan di cache, tanpa membaca pengaturan agent).
-        if (! $this->isOfficialBranch((string) $chat->branch_id) || ! SocialInboxSetting::current()->wa_enabled) {
+        if (! $this->isOfficialBranch((string) $chat->branch_id) || ! ($setting = SocialInboxSetting::current())->wa_enabled) {
+            return null;
+        }
+
+        // Nomor pemilik bizbos (penerima kabar OwnerAlert): agent tidak ikut membalas obrolan dengan pemiliknya sendiri.
+        if (filled($setting->notify_wa) && $chat->phone === $setting->notify_wa) {
             return null;
         }
 
