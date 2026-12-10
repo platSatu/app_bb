@@ -61,7 +61,7 @@
                 <i class="ri-shopping-bag-3-line fs-1 d-block mb-2 opacity-50"></i>Belum ada paket yang dijual.
             </div></div>
         @else
-            <ul class="nav nav-pills flex-nowrap overflow-auto gap-1 mb-3" role="tablist">
+            <ul class="nav nav-pills flex-nowrap overflow-auto gap-1 mb-3 pb-2" role="tablist">
                 @foreach ($tabs as $categoryId => $items)
                     <li class="nav-item" role="presentation">
                         <button class="nav-link text-nowrap {{ $categoryId === $activeCategory ? 'active' : '' }}" data-bs-toggle="pill" data-bs-target="#pkg-tab-{{ $categoryId }}" type="button" role="tab">
@@ -82,7 +82,8 @@
                         $termahalPerBulan = $berbayar->max(fn ($p) => $p->price / $bulan($p)) ?: 0;
                     @endphp
                     <div class="tab-pane fade {{ $categoryId === $activeCategory ? 'show active' : '' }}" id="pkg-tab-{{ $categoryId }}" role="tabpanel">
-                        <div class="row g-4 pt-3 justify-content-center">
+                        {{-- Lebih dari 3 paket (mis. Kursus Starter): satu baris yang bisa digeser, lebar kartu sama dengan tab lain. --}}
+                        <div class="row g-4 {{ $items->count() > 3 ? 'flex-nowrap overflow-auto pt-4 pb-3' : 'pt-3' }}">
                             @foreach ($items as $package)
                                 @php
                                     $bln = $bulan($package);
@@ -91,8 +92,7 @@
                                     $label = $package->isLifetime() ? 'Selamanya' : ($package->is_trial ? 'Trial '.$package->duration.' Hari' : ($package->duration >= 28 ? $bln.' Bulan' : $package->duration.' Hari'));
                                     $fitur = $package->features();
                                 @endphp
-                                {{-- Semua tab sama: 3 kolom di layar lebar; paket ke-4 (mis. Trial di Kursus Starter) turun ke baris berikutnya, di tengah. --}}
-                                <div class="col-sm-6 col-xl-4 d-flex">
+                                <div class="{{ $items->count() > 3 ? 'col-11' : 'col-12' }} col-sm-6 col-xl-4 d-flex">
                                     <div class="pkgx-card w-100 d-flex flex-column {{ $package->is_featured ? 'pkgx-card--featured' : '' }}">
                                         @if ($package->is_featured)
                                             <span class="pkgx-ribbon">TERPOPULER</span>
