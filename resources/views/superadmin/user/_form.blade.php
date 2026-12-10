@@ -74,18 +74,27 @@
 
     <div class="col-md-6">
         <label for="password" class="form-label">Password</label>
-        <input type="password" id="password" name="password" class="form-control @error('password') is-invalid @enderror"
-            autocomplete="new-password" @required(! $user->exists)>
+        <div class="position-relative">
+            <input type="password" id="password" name="password" class="form-control pe-5 @error('password') is-invalid @enderror"
+                autocomplete="new-password" @required(! $user->exists)>
+            <button type="button" class="btn btn-link position-absolute end-0 top-0 text-decoration-none text-muted toggle-password"
+                data-target="password" aria-label="Tampilkan password"><i class="ri-eye-off-line align-middle"></i></button>
+        </div>
         @if ($user->exists)
             <div class="form-text">Kosongkan kalau password tidak diganti.</div>
         @endif
-        @error('password') <div class="invalid-feedback">{{ $message }}</div> @enderror
+        @error('password') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
     </div>
 
     <div class="col-md-6">
         <label for="password_confirmation" class="form-label">Ulangi Password</label>
-        <input type="password" id="password_confirmation" name="password_confirmation" class="form-control"
-            autocomplete="new-password" @required(! $user->exists)>
+        <div class="position-relative">
+            <input type="password" id="password_confirmation" name="password_confirmation" class="form-control pe-5"
+                autocomplete="new-password" @required(! $user->exists)>
+            <button type="button" class="btn btn-link position-absolute end-0 top-0 text-decoration-none text-muted toggle-password"
+                data-target="password_confirmation" aria-label="Tampilkan password"><i class="ri-eye-off-line align-middle"></i></button>
+        </div>
+        <div class="form-text text-danger d-none" id="password-mismatch">Password belum sama.</div>
     </div>
 </div>
 
@@ -93,3 +102,23 @@
     <a href="{{ route('superadmin.users.index') }}" class="btn btn-light">Batal</a>
     <button type="submit" class="btn btn-primary">Simpan</button>
 </div>
+
+{{-- Ikon mata: tampilkan/sembunyikan password (pola sama dengan halaman Akun Saya), plus tanda kalau ulangan belum sama. --}}
+<script>
+    document.querySelectorAll('.toggle-password').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var input = document.getElementById(button.dataset.target);
+            var icon = button.querySelector('i');
+            var show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            icon.classList.toggle('ri-eye-line', show);
+            icon.classList.toggle('ri-eye-off-line', !show);
+        });
+    });
+    (function () {
+        var pass = document.getElementById('password'), again = document.getElementById('password_confirmation'), note = document.getElementById('password-mismatch');
+        var check = function () { note.classList.toggle('d-none', again.value === '' || again.value === pass.value); };
+        pass.addEventListener('input', check);
+        again.addEventListener('input', check);
+    })();
+</script>
