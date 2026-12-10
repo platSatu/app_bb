@@ -40,6 +40,11 @@ class WaScheduleConversation extends Model
     public const STEP_ATTEND_REASON = 'attend_reason';
     public const STEP_ATTEND_CONFIRM = 'attend_confirm';
 
+    // Langkah pengajar: isi progres murid (ProgressBot).
+    public const STEP_PROGRESS_START = 'progress_start';
+    public const STEP_PROGRESS_SCORE = 'progress_score';
+    public const STEP_PROGRESS_NOTE = 'progress_note';
+
     protected $fillable = [];
 
     protected function casts(): array

@@ -48,6 +48,7 @@ class ScheduleBot
         private readonly ReplyIntent $intent,
         private readonly TeacherBot $teachers,
         private readonly AdminMenu $menu,
+        private readonly ProgressBot $progress,
     )
     {
     }
@@ -150,7 +151,9 @@ class ScheduleBot
 
             return match ($conversation->role) {
                 Conversation::ROLE_ADMIN => $this->admin($conversation, $chat, $text, $raw),
-                Conversation::ROLE_TEACHER => $this->teachers->handle($conversation, $chat, $text, $raw),
+                Conversation::ROLE_TEACHER => str_starts_with($conversation->step, 'progress_')
+                    ? $this->progress->handle($conversation, $text, $raw)
+                    : $this->teachers->handle($conversation, $chat, $text, $raw),
                 default => $this->student($conversation, $chat, $text, $raw),
             };
         });

@@ -59,10 +59,10 @@ class ScheduleProgress extends Model
     }
 
     /**
-     * Satu pintu simpan untuk pengajar (portal) & admin: nilai dicek sesuai skala Grade, lalu dibuat / diperbarui
+     * Satu pintu simpan untuk pengajar (portal & WhatsApp) & admin: nilai dicek sesuai skala Grade, lalu dibuat / diperbarui
      * (satu baris per murid per Grade per bulan). Akses murid & Grade sudah dicek pemanggil.
      */
-    public static function record(ScheduleGrade $grade, string $studentId, Carbon $month, array $input, ?string $teacherId, User $by): self
+    public static function record(ScheduleGrade $grade, string $studentId, Carbon $month, array $input, ?string $teacherId, ?User $by): self
     {
         $value = $grade->progressIsNumber() ? ['integer', 'between:0,100'] : ['integer', Rule::in(array_keys($grade->progressLevels()))];
         $data = Validator::make($input, [
@@ -80,7 +80,7 @@ class ScheduleProgress extends Model
             'teacher_id' => $teacherId ?? $report->teacher_id,
             'scores' => collect($data['scores'])->only(array_keys($grade->progressAspects()))->map(fn ($v) => (int) $v)->all(),
             'summary' => filled($data['summary'] ?? null) ? trim($data['summary']) : null,
-            'filled_by' => $by->getKey(),
+            'filled_by' => $by?->getKey(),
         ])->save();
 
         return $report;

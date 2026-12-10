@@ -68,7 +68,8 @@ class TeacherBot
 
         $current = Conversation::where('branch_id', $branchId)->where('phone', $phone)->active()->first();
 
-        return $current === null || ($replace !== null && $current->role === Conversation::ROLE_TEACHER
+        // Isi progres (ProgressBot) boleh dipotong absen / rekap: yang sudah dinilai tersimpan, sisanya lewat portal atau ajakan berikutnya.
+        return $current === null || str_starts_with((string) $current->step, 'progress_') || ($replace !== null && $current->role === Conversation::ROLE_TEACHER
             && in_array($current->step, [Conversation::STEP_ATTEND, Conversation::STEP_ONLINE_START], true)
             && $current->context('session_id') === $replace->getKey());
     }
