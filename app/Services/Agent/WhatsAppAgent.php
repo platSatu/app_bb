@@ -142,7 +142,11 @@ class WhatsAppAgent
             }
 
             // Sudah ada pesan lain setelah pesan ini (balasan siapa pun, atau pesan baru dari orangnya): job lain yang menangani.
-            $newer = WaMessage::where('chat_id', $chat->getKey())->where('sent_at', '>', $message->sent_at)->exists();
+            // Lokasi, foto, stiker & voice note dari orangnya tidak diproses bot (tidak punya job), jadi tidak dihitung:
+            // kalau dihitung, pesan teks sebelumnya ikut tidak terjawab.
+            $newer = WaMessage::where('chat_id', $chat->getKey())->where('sent_at', '>', $message->sent_at)
+                ->where(fn ($query) => $query->where('from_me', true)->orWhereIn('type', ['text', 'contact']))
+                ->exists();
 
             if ($newer) {
                 return;
