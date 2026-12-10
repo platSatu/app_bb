@@ -30,6 +30,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Error aplikasi langsung dikabarkan ke WhatsApp pemilik bizbos (24 jam; error yang sama sekali per jam). Log tetap ditulis seperti biasa.
+        $exceptions->report(fn (\Throwable $e) => app(\App\Services\Agent\OwnerAlert::class)->error($e));
+
         // "419 Page Expired" (form/halaman terlalu lama dibiarkan): jangan tampilkan halaman error.
         // Sesi sudah habis -> ke halaman login; masih login -> kembali ke halaman tadi dengan isian yang sama.
         // Laravel mengubah TokenMismatchException menjadi HttpException 419 sebelum callback ini dipanggil.

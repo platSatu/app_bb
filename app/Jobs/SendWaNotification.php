@@ -58,7 +58,10 @@ class SendWaNotification implements ShouldQueue
 
         $phone = User::normalizePhone($phone);
 
-        if (! $branchId || $phone === '' || ! UserBranch::find($branchId)?->waNotifies($kind) || ! WaDevice::connectedByBranch($branchId)) {
+        // Kabar ke pemilik bizbos (OwnerAlert) tidak punya sakelar notifikasi branch: cukup nomor Official tersambung.
+        $allowed = $kind === \App\Services\Agent\OwnerAlert::KIND || UserBranch::find($branchId)?->waNotifies($kind);
+
+        if (! $branchId || $phone === '' || ! $allowed || ! WaDevice::connectedByBranch($branchId)) {
             return false;
         }
 
@@ -246,7 +249,7 @@ class SendWaNotification implements ShouldQueue
         // Dicek ulang saat dikirim: sakelar bisa dimatikan / nomor terputus selama pesan menunggu di antrean.
         $device = WaDevice::connectedByBranch($this->branchId)[$this->branchId] ?? null;
 
-        if (! $device || ! UserBranch::find($this->branchId)?->waNotifies($this->kind)) {
+        if (! $device || ($this->kind !== \App\Services\Agent\OwnerAlert::KIND && ! UserBranch::find($this->branchId)?->waNotifies($this->kind))) {
             return;
         }
 

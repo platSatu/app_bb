@@ -109,6 +109,11 @@
                                 @empty
                                     <div class="small text-warning-emphasis">Belum ada nomor WhatsApp di branch superadmin. Sambungkan nomor Bizbos Official di Tools › WhatsApp › Device & Inbox.</div>
                                 @endforelse
+                                <div class="mt-2">
+                                    <label class="form-label small text-muted mb-1" for="notify-wa">Nomor WA Anda untuk kabar (24 jam): prospek tertarik, error aplikasi, laporan per jam</label>
+                                    <input type="tel" name="notify_wa" id="notify-wa" maxlength="20" class="form-control form-control-sm @error('notify_wa') is-invalid @enderror" value="{{ old('notify_wa', $setting->notify_wa) }}" placeholder="08xxxxxxxxxx (kosong = tidak dikirim)">
+                                    @error('notify_wa') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                                </div>
                                 <ul class="small text-muted mt-2 mb-0 ps-3">
                                     <li>Hanya nomor di branch milik superadmin. Nomor WhatsApp customer tidak terpengaruh.</li>
                                     <li>Matikan Chatbot Flow, Auto Reply, dan AI Bot di nomor ini, karena mereka menjawab lebih dulu dari agent.</li>

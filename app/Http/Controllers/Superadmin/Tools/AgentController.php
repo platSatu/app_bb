@@ -57,9 +57,10 @@ class AgentController extends Controller
             'wa_enabled' => ['nullable', 'boolean'],
             'ai_instructions' => ['nullable', 'string', 'max:5000'],
             'ai_max_per_hour' => ['required', 'integer', 'min:1', 'max:200'],
+            'notify_wa' => ['nullable', 'string', 'regex:/^[0-9+\-\s]{9,20}$/'],
         ], [], [
             'persona_name' => 'Nama agent', 'ai_provider_id' => 'Penyedia AI', 'ai_model' => 'Model',
-            'ai_instructions' => 'Arahan gaya', 'ai_max_per_hour' => 'Batas balasan AI per jam',
+            'ai_instructions' => 'Arahan gaya', 'ai_max_per_hour' => 'Batas balasan AI per jam', 'notify_wa' => 'Nomor WA untuk kabar',
         ]);
 
         SocialInboxSetting::current()->fill([
@@ -72,6 +73,7 @@ class AgentController extends Controller
             'wa_enabled' => (bool) ($data['wa_enabled'] ?? false),
             'ai_instructions' => filled($data['ai_instructions'] ?? null) ? trim($data['ai_instructions']) : SocialInboxSetting::DEFAULT_INSTRUCTIONS,
             'ai_max_per_hour' => $data['ai_max_per_hour'],
+            'notify_wa' => \App\Models\User::normalizePhone($data['notify_wa'] ?? null) ?: null,
             'updated_by' => $request->user()->getKey(),
         ])->save();
 

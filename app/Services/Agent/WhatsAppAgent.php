@@ -204,7 +204,7 @@ class WhatsAppAgent
             $result = $this->brain->answer($this->history($chat, $message, (bool) $prospect), $context, 1500);
 
             if ($prospect) {
-                $this->updateProspect($prospect, $chat, $result);
+                $this->updateProspect($prospect, $chat, $result, (string) $message->body);
             }
 
             if ($result['silent']) {
@@ -235,8 +235,9 @@ class WhatsAppAgent
     }
 
     /** Status prospek mengikuti obrolan: membalas -> tertarik, atau menolak (tidak disapa lagi). */
-    private function updateProspect(\App\Models\Prospect $prospect, WaChat $chat, array $result): void
+    private function updateProspect(\App\Models\Prospect $prospect, WaChat $chat, array $result, string $theirs): void
     {
+        $wasInterested = $prospect->wa_status === 'interested';
         $changes = ['wa_chat_id' => $chat->getKey(), 'wa_replied_at' => $prospect->wa_replied_at ?? now()];
 
         if ($result['declined']) {
@@ -274,6 +275,15 @@ class WhatsAppAgent
         }
 
         $prospect->forceFill($changes)->save();
+
+        // Pertama kali tertarik (mau coba, demo, meeting, ajak ketemu): pemilik langsung dikabari di WhatsApp, sekali per prospek.
+        if (! $wasInterested && ($changes['wa_status'] ?? null) === 'interested') {
+            try {
+                app(OwnerAlert::class)->interested($prospect, $chat, $theirs, $result['text']);
+            } catch (Throwable $e) {
+                report($e); // kabar gagal tidak boleh menghalangi balasan ke prospek
+            }
+        }
 
         // Nomor pengelola yang diberikan: disapa agent dengan sapaan rujukan (diambil lebih dulu dari antrean biasa).
         if ($referral) {

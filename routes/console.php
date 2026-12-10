@@ -27,6 +27,9 @@ Schedule::call(fn () => app(\App\Services\Marketing\ProspectAgent::class)->run()
 Schedule::command('content:publish')->everyMinute()->withoutOverlapping(10);
 // Akun Sosmed: perpanjang token TikTok/YouTube sebelum habis, cek token Instagram/Facebook sekali sehari.
 Schedule::command('social:refresh-tokens')->hourly()->withoutOverlapping();
+
+// Laporan rutin ke WhatsApp pemilik bizbos tiap jam, 24 jam (nomor di Pengaturan Agent › Nomor WA untuk kabar).
+Schedule::call(fn () => app(\App\Services\Agent\OwnerAlert::class)->hourly())->hourly()->name('owner-hourly-report')->withoutOverlapping();
 // Tools › Inbox: komentar YouTube (tidak ada webhook) diambil tiap 10 menit. Instagram & Facebook masuk lewat webhook.
 Schedule::command('social:poll-comments')->everyTenMinutes()->withoutOverlapping(10);
 // Agent 3 · lead dari DM: pengirim DM Instagram & Facebook dicatat sebagai Prospek (hanya membaca Inbox).

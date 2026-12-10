@@ -271,7 +271,7 @@ class BizbosBrain
             ."Pesan bertanda [kartu kontak: ...] adalah kontak yang mereka kirim (biasanya pengelola yang bisa dihubungi).\n\n"
             ."PENANDA (ditulis di akhir balasan, tidak terlihat oleh mereka):\n"
             ."- [PJ: nama, peran, nomor bila ada] kalau mereka menyebut atau mengirim kontak pemilik/pengelola, atau orangnya sendiri mengaku pemilik/pengelola.\n"
-            ."- ".self::INTERESTED." kalau orangnya sendiri jelas tertarik pada bizbos (mau coba, minta link, minta demo, serius tanya harga).\n"
+            ."- ".self::INTERESTED." kalau orangnya sendiri jelas tertarik pada bizbos (mau coba, minta link, minta demo, serius tanya harga, setuju meeting, atau minta ketemu/kunjungan).\n"
             ."- ".self::DECLINED." kalau kamu menutup obrolan karena: tidak tertarik, minta tidak dihubungi, sudah punya sistem/LMS sendiri, "
             ."cabang waralaba yang diatur pusat, atau ternyata bukan tempat kursus.\n"
             ."- [PERTIMBANGKAN] kalau mereka bilang masih akan mempertimbangkan atau nanti dulu (bukan menolak). Balas: terima dengan baik dan sampaikan "

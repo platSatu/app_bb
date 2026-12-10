@@ -26,7 +26,7 @@ use Illuminate\View\View;
 class MonitorController extends Controller
 {
     /** Job menunggu lebih lama dari ini = worker kemungkinan mati. */
-    private const STUCK_MINUTES = 3;
+    public const STUCK_MINUTES = 3;
 
     /** Pembayaran pending yang lewat batas + jeda ini = callback/expire tidak jalan (normalnya beres dalam 15 menit). */
     private const PAYMENT_STUCK_MINUTES = 20;
@@ -55,7 +55,7 @@ class MonitorController extends Controller
             'failed_at' => Carbon::parse($job->failed_at),
         ]);
         $heartbeat = Cache::get(self::HEARTBEAT);
-        [$errors, $errorsToday] = $this->recentErrors();
+        [$errors, $errorsToday] = self::recentErrors();
 
         return view('superadmin.monitor.index', [
             'errors' => $errors,
@@ -65,7 +65,7 @@ class MonitorController extends Controller
             'failed' => $failed,
             'failedTotal' => DB::table('failed_jobs')->count(),
             'heartbeat' => $heartbeat ? Carbon::parse($heartbeat) : null,
-            'payments' => $this->stuckPayments(),
+            'payments' => self::stuckPayments(),
             // Callback 24 jam terakhir yang tidak berhasil diproses (error / ditolak). Callback ganda ("sudah diproses") bukan masalah.
             'badCallbacks' => PaymentCallback::where('created_at', '>=', now()->subDay())
                 ->whereIn('result', ['error', 'not_confirmed', 'amount_mismatch', 'invalid_signature', 'not_found'])
@@ -115,7 +115,7 @@ class MonitorController extends Controller
             Artisan::call($command);
         }
 
-        $left = collect($this->stuckPayments())->sum('count');
+        $left = collect(self::stuckPayments())->sum('count');
 
         return back()->with($left ? 'warning' : 'success', $left
             ? "Sudah diproses, tapi masih ada {$left} pembayaran tertahan. Kemungkinan Duitku belum bisa dihubungi; coba lagi beberapa saat."
@@ -127,12 +127,14 @@ class MonitorController extends Controller
      * (tanpa stack trace & konteks, yang bisa memuat data sensitif); error yang sama digabung. Yang dibaca hanya
      * bagian akhir 2 file log terbaru, jadi tetap ringan walau log besar.
      *
-     * @return array{0: list<object>, 1: int} [maks. 20 error (terbaru dulu), jumlah error 24 jam terakhir]
+     * Dipakai juga laporan per jam ke WhatsApp pemilik (OwnerAlert), dengan $hours = 1.
+     *
+     * @return array{0: list<object>, 1: int} [maks. 20 error (terbaru dulu), jumlah error dalam $hours jam terakhir]
      */
-    private function recentErrors(): array
+    public static function recentErrors(int $hours = 24): array
     {
         $files = collect(glob(storage_path('logs/laravel*.log')) ?: [])->sortByDesc(fn ($f) => filemtime($f))->take(2);
-        $since = now()->subDay();
+        $since = now()->subHours($hours);
         $groups = [];
         $today = 0;
 
@@ -158,7 +160,7 @@ class MonitorController extends Controller
         return [collect($groups)->sortByDesc('last')->take(20)->values()->all(), $today];
     }
 
-    private function stuckPayments(): array
+    public static function stuckPayments(): array
     {
         $limit = now()->subMinutes(self::PAYMENT_STUCK_MINUTES);
         $rows = [
