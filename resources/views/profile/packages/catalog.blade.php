@@ -82,7 +82,7 @@
                         $termahalPerBulan = $berbayar->max(fn ($p) => $p->price / $bulan($p)) ?: 0;
                     @endphp
                     <div class="tab-pane fade {{ $categoryId === $activeCategory ? 'show active' : '' }}" id="pkg-tab-{{ $categoryId }}" role="tabpanel">
-                        <div class="row g-4 pt-3">
+                        <div class="row g-4 pt-3 justify-content-center">
                             @foreach ($items as $package)
                                 @php
                                     $bln = $bulan($package);
@@ -91,8 +91,8 @@
                                     $label = $package->isLifetime() ? 'Selamanya' : ($package->is_trial ? 'Trial '.$package->duration.' Hari' : ($package->duration >= 28 ? $bln.' Bulan' : $package->duration.' Hari'));
                                     $fitur = $package->features();
                                 @endphp
-                                {{-- 4 paket dalam satu tab (mis. Kursus Starter) = 4 kolom di layar lebar, selain itu 3 kolom. --}}
-                                <div class="{{ $items->count() >= 4 ? 'col-sm-6 col-xxl-3' : 'col-sm-6 col-xl-4' }} d-flex">
+                                {{-- Semua tab sama: 3 kolom di layar lebar; paket ke-4 (mis. Trial di Kursus Starter) turun ke baris berikutnya, di tengah. --}}
+                                <div class="col-sm-6 col-xl-4 d-flex">
                                     <div class="pkgx-card w-100 d-flex flex-column {{ $package->is_featured ? 'pkgx-card--featured' : '' }}">
                                         @if ($package->is_featured)
                                             <span class="pkgx-ribbon">TERPOPULER</span>
