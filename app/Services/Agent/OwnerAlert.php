@@ -75,17 +75,26 @@ class OwnerAlert
         $errors = MonitorController::recentErrors(1)[1];
 
         $replied = Prospect::where('wa_replied_at', '>=', today());
+        $problem = $stuck || ! $scheduler || $errors || $failed || $payments;
 
-        return $this->send('📊 bizbos · '.now()->format('d/m H:i')."\n"
-            .'Sistem: '.$mark(! $stuck).' antrean '.($stuck ? 'tertahan' : 'lancar')
-            .' · '.$mark($scheduler).' jadwal '.($scheduler ? 'jalan' : 'tidak jalan')
-            .' · '.$mark(! $errors).' '.$errors.' error'
-            .' · '.$mark(! $failed).' '.$failed.' job gagal'
-            .' · '.$mark(! $payments).' '.($payments ? $payments.' pembayaran tertahan' : 'pembayaran normal')." (1 jam terakhir)\n"
-            .'Prospek hari ini: '.Prospect::where('wa_greeted_at', '>=', today())->count().' disapa · '
-            .(clone $replied)->count().' membalas ('.(clone $replied)->where('wa_status', 'interested')->count().' tertarik, '
-            .(clone $replied)->where('wa_status', 'rejected')->count().' menolak)'
-            .($stuck || ! $scheduler || $errors || $failed || $payments ? "\nCek: ".route('superadmin.monitor.index') : ''));
+        // Satu hal per baris supaya mudah dibaca di HP.
+        return $this->send(implode("\n", array_filter([
+            '📊 *Laporan bizbos* · '.now()->format('d/m H:i'),
+            '',
+            '*Sistem (1 jam terakhir)*',
+            $mark(! $stuck).' Antrean: '.($stuck ? 'tertahan' : 'lancar'),
+            $mark($scheduler).' Jadwal otomatis: '.($scheduler ? 'jalan' : 'tidak jalan'),
+            $mark(! $errors).' Error: '.$errors,
+            $mark(! $failed).' Job gagal: '.$failed,
+            $mark(! $payments).' Pembayaran: '.($payments ? $payments.' tertahan' : 'normal'),
+            '',
+            '*Prospek hari ini*',
+            '👋 Disapa: '.Prospect::where('wa_greeted_at', '>=', today())->count(),
+            '💬 Membalas: '.(clone $replied)->count(),
+            '🔥 Tertarik: '.(clone $replied)->where('wa_status', 'interested')->count(),
+            '🙅 Menolak: '.(clone $replied)->where('wa_status', 'rejected')->count(),
+            $problem ? "\nCek: ".route('superadmin.monitor.index') : null,
+        ], fn ($line) => $line !== null)));
     }
 
     /** Dikirim dari nomor Official (antrean notifikasi WhatsApp yang sudah ada). False kalau nomor kabar kosong / Official terputus. */

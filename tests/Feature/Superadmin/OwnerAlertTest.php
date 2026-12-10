@@ -54,8 +54,8 @@ it('laporan per jam memuat kondisi sistem dan prospek hari ini', function () {
     $make(['wa_status' => 'rejected', 'wa_greeted_at' => now()->subDays(2), 'wa_replied_at' => now()->subDays(2)]);
 
     $alert = ownerAlertMock();
-    $alert->shouldReceive('send')->once()->withArgs(fn (string $text) => str_contains($text, 'Sistem:')
-        && str_contains($text, 'Prospek hari ini: 2 disapa · 1 membalas (1 tertarik, 0 menolak)'))->andReturnTrue();
+    $alert->shouldReceive('send')->once()->withArgs(fn (string $text) => str_contains($text, '*Sistem (1 jam terakhir)*')
+        && str_contains($text, "👋 Disapa: 2\n💬 Membalas: 1\n🔥 Tertarik: 1\n🙅 Menolak: 0"))->andReturnTrue();
 
     expect($alert->hourly())->toBeTrue();
 });
