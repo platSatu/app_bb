@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Web\WebImageUploader;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -77,6 +78,20 @@ class WebArticle extends Model
     public function getEffectiveMetaDescriptionAttribute(): ?string
     {
         return $this->meta_descriptions ?: $this->description;
+    }
+
+    /** Artikel aktif untuk website publik: tanpa kategori Panduan (tutorial hanya di dalam aplikasi). */
+    public function scopeForWebsite(Builder $query): Builder
+    {
+        return $query->where('status', 'active')
+            ->whereDoesntHave('category', fn (Builder $c) => $c->where('slug', WebCategoryArticle::GUIDE_SLUG));
+    }
+
+    /** Panduan aktif (kategori Panduan) untuk menu Panduan & Tutorial di aplikasi. */
+    public function scopeGuides(Builder $query): Builder
+    {
+        return $query->where('status', 'active')
+            ->whereHas('category', fn (Builder $c) => $c->where('slug', WebCategoryArticle::GUIDE_SLUG));
     }
 
     public function category(): BelongsTo

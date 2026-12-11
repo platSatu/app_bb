@@ -16,6 +16,9 @@ use Illuminate\Support\Str;
  */
 class WebCategoryArticle extends Model
 {
+    /** Kategori tutorial: hanya tampil di dalam aplikasi (menu Panduan & Tutorial), tidak di website publik. */
+    public const GUIDE_SLUG = 'panduan';
+
     protected $table = 'web_category_articles';
 
     protected $keyType = 'string';

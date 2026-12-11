@@ -148,6 +148,11 @@
                                 </a>
                             </li>
                             <li class="profile-item">
+                                <a href="{{ route('guides.index') }}" class="text-body">
+                                    <i class="ri-book-open-line me-3"></i>Panduan & Tutorial
+                                </a>
+                            </li>
+                            <li class="profile-item">
                                 <form method="POST" action="{{ route('logout') }}">
                                     @csrf
                                     <button type="submit" class="btn btn-link p-0 text-danger text-decoration-none">

@@ -75,7 +75,7 @@ final class HomeSectionPresenter
     private function articles(WebHomeSection $section): array
     {
         return WebArticle::query()
-            ->where('status', 'active')
+            ->forWebsite()
             ->when($section->web_category_article_id, fn ($query, $categoryId) => $query->where('web_category_article_id', $categoryId))
             ->with('category:id,name')
             ->orderByDesc('date_publish')
