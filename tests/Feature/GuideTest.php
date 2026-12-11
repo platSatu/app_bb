@@ -14,7 +14,8 @@ beforeEach(function () {
     $tips = WebCategoryArticle::create(['name' => 'Tips', 'slug' => 'tips', 'status' => 'active']);
     $make = fn ($category, string $title, string $slug) => WebArticle::create([
         'web_category_article_id' => $category->id, 'title' => $title, 'slug' => $slug,
-        'description' => "## Langkah\n\n1. Buka menu **Jadwal**\n\n<script>alert(1)</script>", 'status' => 'active', 'date_publish' => now(),
+        'description' => "## Langkah\n\n1. Buka menu **Jadwal**\n\n<script>alert(1)</script>", 'images' => 'web/images/articles/contoh.jpg',
+        'status' => 'active', 'date_publish' => now(),
     ]);
 
     $make($guide, '10. Progres & raport', 'progres-raport');
