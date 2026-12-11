@@ -6,6 +6,7 @@
 {{--
     Posting Baru: unggah konten sendiri seperti di Instagram, lalu diposting sekarang / terjadwal ke beberapa akun
     sekaligus (ContentController@store). Format dikenali dari file: 1 gambar = Gambar, 2+ gambar = Carousel, video = Reels.
+    Ukuran gambar (1:1, 4:5, 1.91:1, Asli) dipotong di browser sebelum diunggah; posisi potongan bisa digeser per slide.
 --}}
 @php
     $privacyLabels = ['PUBLIC_TO_EVERYONE' => 'Publik', 'MUTUAL_FOLLOW_FRIENDS' => 'Teman (saling ikuti)', 'FOLLOWER_OF_CREATOR' => 'Pengikut', 'SELF_ONLY' => 'Hanya saya'];
@@ -30,8 +31,13 @@
         .pc-phone { max-width: 380px; margin: 0 auto; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 1rem; overflow: hidden; background: var(--bs-body-bg, #fff); }
         .pc-phone-head { display: flex; align-items: center; gap: .5rem; padding: .6rem .75rem; font-weight: 600; font-size: .9rem; }
         .pc-ava { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: #e2453a; color: #fff; display: grid; place-items: center; font-size: .8rem; }
-        .pc-stage { position: relative; aspect-ratio: 4 / 5; background: #111; }
-        .pc-stage img, .pc-stage video { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .pc-stage { position: relative; aspect-ratio: 4 / 5; background: #111; overflow: hidden; touch-action: none; max-height: 70vh; margin: 0 auto; }
+        .pc-stage img, .pc-stage video { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+        .pc-stage.is-movable img { cursor: grab; }
+        .pc-stage.is-moving img { cursor: grabbing; }
+        .pc-stage video { object-fit: contain; }
+        .pc-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: rgba(0,0,0,.6); color: #fff; font-size: .72rem; border-radius: 99px; padding: .15rem .6rem; pointer-events: none; white-space: nowrap; }
+        .pc-ratio .btn { min-width: 64px; }
         .pc-stage .pc-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #9aa; font-size: .9rem; text-align: center; padding: 1rem; }
         .pc-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(255,255,255,.85); color: #222; display: none; }
         .pc-nav.prev { left: 8px; } .pc-nav.next { right: 8px; }
@@ -85,7 +91,15 @@
                         <div class="small mt-2" id="pc-format-label"></div>
 
                         <hr>
-                        <div class="small text-muted mb-2 text-center">Pratinjau</div>
+                        <div class="d-flex flex-wrap align-items-center justify-content-center gap-2 mb-2">
+                            <span class="small text-muted">Pratinjau</span>
+                            <div class="btn-group btn-group-sm pc-ratio" id="pc-ratio" role="group" aria-label="Ukuran gambar">
+                                <button type="button" class="btn btn-outline-secondary" data-ratio="1:1"><i class="ri-checkbox-blank-line"></i> 1:1</button>
+                                <button type="button" class="btn btn-outline-secondary active" data-ratio="4:5"><i class="ri-smartphone-line"></i> 4:5</button>
+                                <button type="button" class="btn btn-outline-secondary" data-ratio="1.91:1"><i class="ri-rectangle-line"></i> 1.91:1</button>
+                                <button type="button" class="btn btn-outline-secondary" data-ratio="asli"><i class="ri-image-line"></i> Asli</button>
+                            </div>
+                        </div>
                         <div class="pc-phone">
                             <div class="pc-phone-head">
                                 @if ($profile?->avatar_url)
@@ -100,6 +114,7 @@
                                 <button type="button" class="pc-nav prev" data-step="-1" aria-label="Sebelumnya"><i class="ri-arrow-left-s-line"></i></button>
                                 <button type="button" class="pc-nav next" data-step="1" aria-label="Berikutnya"><i class="ri-arrow-right-s-line"></i></button>
                                 <span class="pc-count"></span>
+                                <span class="pc-hint" style="display:none"><i class="ri-drag-move-line"></i> Geser untuk atur posisi</span>
                             </div>
                             <div class="pc-dots" id="pc-dots"></div>
                             <div class="pc-actions text-body"><i class="ri-heart-line"></i><i class="ri-chat-3-line"></i><i class="ri-send-plane-line"></i></div>
@@ -191,12 +206,24 @@
             const hashtags = document.getElementById('pc-hashtags');
             const at = document.getElementById('pc-at');
             const submit = document.getElementById('pc-submit');
+            const RATIOS = { '1:1': 1, '4:5': 4 / 5, '1.91:1': 1.91 };
+            const MAX_SIDE = 2160;
+            let ratio = '4:5';
             let files = [];
             let urls = [];
             let current = 0;
             let dragFrom = null;
 
             const isVideo = (f) => f.type.startsWith('video/');
+            const meta = (f) => (f._pc ??= { x: 0.5, y: 0.5, w: 0, h: 0 });
+            const target = (f) => (ratio === 'asli' ? (meta(f).w / meta(f).h || 4 / 5) : RATIOS[ratio]);
+            const loadSize = (f, url) => new Promise((done) => {
+                if (isVideo(f) || meta(f).w) return done();
+                const img = new Image();
+                img.onload = () => { meta(f).w = img.naturalWidth; meta(f).h = img.naturalHeight; done(); };
+                img.onerror = done;
+                img.src = url;
+            });
             const format = () => !files.length ? '' : (isVideo(files[0]) ? 'reel' : (files.length > 1 ? 'carousel' : 'image'));
 
             function add(list) {
@@ -211,6 +238,30 @@
                 render();
             }
 
+            /** Potong gambar sesuai ukuran & posisi pilihan, jadi JPEG (video dan "Asli" tidak diubah). */
+            function crop(f, url) {
+                if (isVideo(f) || ratio === 'asli' || !meta(f).w) return Promise.resolve(f);
+                const { w, h, x, y } = meta(f);
+                const r = RATIOS[ratio];
+                const [cw, ch] = w / h > r ? [h * r, h] : [w, w / r];
+                const scale = Math.min(1, MAX_SIDE / Math.max(cw, ch));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(cw * scale);
+                canvas.height = Math.round(ch * scale);
+                return new Promise((done) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#fff';
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        ctx.drawImage(img, (w - cw) * x, (h - ch) * y, cw, ch, 0, 0, canvas.width, canvas.height);
+                        canvas.toBlob((blob) => done(blob ? new File([blob], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f), 'image/jpeg', 0.92);
+                    };
+                    img.onerror = () => done(f);
+                    img.src = url;
+                });
+            }
+
             function sync() {
                 const dt = new DataTransfer();
                 files.forEach((f) => dt.items.add(f));
@@ -222,14 +273,23 @@
                 urls.forEach((u) => URL.revokeObjectURL(u));
                 urls = files.map((f) => URL.createObjectURL(f));
                 sync();
+                Promise.all(files.map((f, i) => loadSize(f, urls[i]))).then(() => {
+                    show();
+                    thumbs.querySelectorAll('.pc-thumb').forEach((el, i) => { if (!isVideo(files[i])) el.style.aspectRatio = String(target(files[0])); });
+                });
 
                 thumbs.innerHTML = '';
                 files.forEach((f, i) => {
                     const el = document.createElement('div');
                     el.className = 'pc-thumb' + (i === current ? ' is-active' : '');
                     el.draggable = true;
+                    // Kotak kecil mengikuti ukuran pilihan (video selalu potret).
+                    el.style.height = 'auto';
+                    el.style.aspectRatio = isVideo(f) ? '9 / 16' : String(target(files[0]));
                     el.innerHTML = (isVideo(f) ? `<video src="${urls[i]}" muted></video>` : `<img src="${urls[i]}" alt="">`)
                         + `<span class="pc-no">${i + 1}</span><button type="button" class="pc-del" aria-label="Hapus">✕</button>`;
+                    const img = el.querySelector('img');
+                    if (img) img.style.objectPosition = `${meta(f).x * 100}% ${meta(f).y * 100}%`;
                     el.addEventListener('click', (e) => {
                         if (e.target.closest('.pc-del')) { files.splice(i, 1); current = Math.max(0, Math.min(current, files.length - 1)); render(); return; }
                         current = i; render();
@@ -255,13 +315,26 @@
             function show() {
                 stage.querySelectorAll('img, video').forEach((el) => el.remove());
                 stage.querySelector('.pc-empty').style.display = files.length ? 'none' : '';
-                if (files.length) {
-                    const f = files[current];
-                    const el = document.createElement(isVideo(f) ? 'video' : 'img');
+                const f = files[current];
+                const video = f && isVideo(f);
+                document.getElementById('pc-ratio').style.display = video ? 'none' : '';
+                // Carousel Instagram: semua slide memakai ukuran slide pertama.
+                stage.style.aspectRatio = video ? '9 / 16' : String(files.length ? target(files[0]) : 4 / 5);
+                let movable = false;
+                if (f) {
+                    const el = document.createElement(video ? 'video' : 'img');
                     el.src = urls[current];
-                    if (isVideo(f)) { el.controls = true; el.playsInline = true; el.muted = true; }
+                    el.draggable = false;
+                    if (video) { el.controls = true; el.playsInline = true; el.muted = true; }
+                    else {
+                        el.style.objectPosition = `${meta(f).x * 100}% ${meta(f).y * 100}%`;
+                        el.style.objectFit = ratio === 'asli' ? 'contain' : 'cover';
+                        movable = ratio !== 'asli' && meta(f).w > 0 && Math.abs(meta(f).w / meta(f).h - RATIOS[ratio]) > 0.01;
+                    }
                     stage.prepend(el);
                 }
+                stage.classList.toggle('is-movable', movable);
+                stage.querySelector('.pc-hint').style.display = movable ? '' : 'none';
                 const many = files.length > 1;
                 stage.querySelectorAll('.pc-nav').forEach((b) => { b.style.display = many ? 'block' : 'none'; });
                 const count = stage.querySelector('.pc-count');
@@ -306,6 +379,38 @@
                 submit.querySelector('span').textContent = later ? 'Jadwalkan' : 'Posting sekarang';
             }
 
+            document.querySelectorAll('#pc-ratio [data-ratio]').forEach((b) => b.addEventListener('click', () => {
+                ratio = b.dataset.ratio;
+                document.querySelectorAll('#pc-ratio .btn').forEach((x) => x.classList.toggle('active', x === b));
+                render();
+            }));
+
+            // Geser posisi potongan: tarik gambar di pratinjau (mouse / jari).
+            let drag = null;
+            stage.addEventListener('pointerdown', (e) => {
+                const f = files[current];
+                if (!stage.classList.contains('is-movable') || e.target.closest('.pc-nav')) return;
+                const box = stage.getBoundingClientRect();
+                const scale = Math.max(box.width / meta(f).w, box.height / meta(f).h);
+                drag = { f, sx: e.clientX, sy: e.clientY, x: meta(f).x, y: meta(f).y,
+                    ox: meta(f).w * scale - box.width, oy: meta(f).h * scale - box.height };
+                stage.classList.add('is-moving');
+                stage.setPointerCapture(e.pointerId);
+            });
+            stage.addEventListener('pointermove', (e) => {
+                if (!drag) return;
+                const clamp = (v) => Math.min(1, Math.max(0, v));
+                if (drag.ox > 1) meta(drag.f).x = clamp(drag.x - (e.clientX - drag.sx) / drag.ox);
+                if (drag.oy > 1) meta(drag.f).y = clamp(drag.y - (e.clientY - drag.sy) / drag.oy);
+                const img = stage.querySelector('img');
+                if (img) img.style.objectPosition = `${meta(drag.f).x * 100}% ${meta(drag.f).y * 100}%`;
+            });
+            ['pointerup', 'pointercancel'].forEach((ev) => stage.addEventListener(ev, () => {
+                if (drag) render(); // kotak kecil ikut posisi baru
+                drag = null;
+                stage.classList.remove('is-moving');
+            }));
+
             drop.addEventListener('click', () => input.click());
             drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
             ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
@@ -323,9 +428,17 @@
             form.addEventListener('submit', (e) => {
                 if (!files.length) { e.preventDefault(); alert('Pilih foto atau video dulu.'); return; }
                 if (!form.querySelector('input[name="accounts[]"]:checked')) { e.preventDefault(); alert('Centang minimal satu akun tujuan.'); return; }
-                sync();
+                e.preventDefault();
                 submit.disabled = true;
-                submit.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Mengunggah…';
+                submit.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyiapkan & mengunggah…';
+                // Potong sesuai ukuran pilihan, lalu kirim file hasil potongan (urutan tetap).
+                Promise.all(files.map((f, i) => crop(f, urls[i]))).then((ready) => {
+                    const dt = new DataTransfer();
+                    ready.forEach((f) => dt.items.add(f));
+                    input.files = dt.files;
+                    formatInput.value = format();
+                    form.submit();
+                });
             });
 
             render();
