@@ -69,12 +69,12 @@ class BizbosBrain
      * $context['prospect'] (opsional): nama, kategori, kota, segmen prospek yang disapa agent -> aturan sales ditambahkan
      * (segmen "Mitra ..." = ajakan kerja sama referral, bukan penawaran bizbos).
      *
-     * @return array{text: ?string, handoff: bool, interested: bool, declined: bool, silent: bool, contact: ?string, consider: bool, recheck_on: ?string, feedback: ?string, confirm: ?string}
+     * @return array{text: ?string, handoff: bool, interested: bool, declined: bool, silent: bool, contact: ?string, consider: bool, recheck_on: ?string, feedback: ?string, confirm: ?string, empty: bool}
      */
     public function answer(array $history, array $context, int $maxChars = 1000): array
     {
         $none = ['text' => null, 'handoff' => false, 'interested' => false, 'declined' => false, 'silent' => false, 'contact' => null,
-            'consider' => false, 'recheck_on' => null, 'feedback' => null, 'confirm' => null];
+            'consider' => false, 'recheck_on' => null, 'feedback' => null, 'confirm' => null, 'empty' => false];
 
         if ($history === []) {
             return $none;
@@ -101,7 +101,9 @@ class BizbosBrain
         if ($text === '' || str_contains($answer, self::HANDOFF)) {
             $text = trim(str_replace(self::HANDOFF, '', $text));
 
-            return ['handoff' => true, 'text' => $text !== '' ? mb_substr($text, 0, $maxChars) : null] + $flags + $none;
+            // empty: AI tidak menulis apa pun dan tidak memberi penanda admin (WhatsApp memilih diam; kanal lain tetap seperti biasa).
+            return ['handoff' => true, 'empty' => $text === '' && ! str_contains($answer, self::HANDOFF),
+                'text' => $text !== '' ? mb_substr($text, 0, $maxChars) : null] + $flags + $none;
         }
 
         return ['text' => mb_substr($text, 0, $maxChars)] + $flags + $none;

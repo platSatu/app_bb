@@ -27,3 +27,15 @@ it('menunggu persetujuan pihak lain ditandai sedang menimbang, jadi ditindaklanj
     expect(app(BizbosBrain::class)->stable(SocialInboxSetting::current()))
         ->toContain('[PERTIMBANGKAN]', 'persetujuan pihak lain (pemilik, bagian keuangan, kantor pusat)');
 });
+
+it('penutup "sama-sama" dianggap selesai tanpa AI, pertanyaan tetap dijawab', function (string $text, bool $closing) {
+    expect(WhatsAppAgent::isClosingAck($text))->toBe($closing);
+})->with([
+    'LIA 11/12' => ['Baik, sama-sama kak🙏', true],
+    'sama-sama' => ['sama-sama kak', true],
+    'sama2' => ['sama2 ya kak', true],
+    'terima kasih kembali' => ['terima kasih kembali kak 🙏', true],
+    'gabungan' => ['ok siap kak', true],
+    'bukan penutup' => ['sama saja kak', false],
+    'masih berlanjut' => ['baik, nanti saya kabari', false],
+]);

@@ -38,6 +38,9 @@ class WhatsAppAgent
     /** Setelah admin membalas sendiri, agent diam selama ini di chat itu (bot biasa hanya 5 menit). */
     private const HUMAN_HOLD_HOURS = 3;
 
+    /** Pesan yang baru diproses lebih dari sekian menit setelah masuk tidak dibalas otomatis lagi. */
+    private const STALE_MINUTES = 60;
+
     public const HANDOFF_TEXT = 'Baik Kak, untuk yang ini saya sambungkan ke tim bizbos ya 🙏 Mohon ditunggu sebentar.';
 
     // Hanya keamanan & hukum yang langsung ke admin. Komplain, "batal les", "laporan/raport", "kursus hukum" dibaca AI (aturan 7 & 11).
@@ -64,15 +67,16 @@ class WhatsAppAgent
             && preg_match_all('/(^|\n)[^\n:]{2,40}:\s*(?=\n|$)/u', $text) < 3;
     }
 
-        /** Balasan penutup pendek: "ok", "oke kak", "siap", "baik", "makasih", "terima kasih", emoji jempol/terima kasih. */
+        /** Balasan penutup pendek: "ok", "oke kak", "siap", "baik", "makasih", "terima kasih", "sama-sama", emoji jempol/terima kasih
+     * (boleh beberapa sekaligus: "baik, sama-sama kak 🙏"). */
     public static function isClosingAck(string $text): bool
     {
         $text = mb_strtolower(trim($text));
 
         return $text !== '' && mb_strlen($text) <= 40
-            && preg_match('/^(?:(?:ok(?:e|ey|ay)?|sip+|siap|baik|noted|makasih|terima\s*kasih|trima\s*kasih|thanks?|thx)'
-                .'(?:\s+(?:kak|ka|kk|pak|bu|bapak|ibu|ya|yaa|juga|banyak))*[\s!.,~]*)?[\p{So}\p{Sk}\x{FE0F}\x{200D}\s]*$/u', $text) === 1
-            && preg_match('/ok|sip|siap|baik|noted|kasih|thank|thx|\p{So}/u', $text) === 1;
+            && preg_match('/^(?:(?:ok(?:e|ey|ay)?|sip+|siap|baik|noted|makasih|terima\s*kasih|trima\s*kasih|thanks?|thx|sama\s*-?\s*sama|sama2)'
+                .'(?:\s+(?:kak|ka|kk|pak|bu|bapak|ibu|ya|yaa|juga|banyak|kembali))*[\s!.,~]*)*[\p{So}\p{Sk}\x{FE0F}\x{200D}\s]*$/u', $text) === 1
+            && preg_match('/ok|sip|siap|baik|noted|kasih|thank|thx|sama|\p{So}/u', $text) === 1;
     }
 
         public static function looksAutomated(string $text): bool
@@ -170,6 +174,14 @@ class WhatsAppAgent
             // Sudah ada pesan lain setelah pesan ini (balasan siapa pun, atau pesan baru dari orangnya): job lain yang menangani.
             // Lokasi, foto, stiker & voice note dari orangnya tidak diproses bot (tidak punya job), jadi tidak dihitung:
             // kalau dihitung, pesan teks sebelumnya ikut tidak terjawab.
+            // Tertahan lebih dari STALE_MINUTES (mis. antrean sempat berhenti): balasan otomatis yang telat terasa tidak nyambung.
+            // Dicatat di "Belum terjawab" supaya admin yang memutuskan.
+            if ($message->sent_at?->lt(now()->subMinutes(self::STALE_MINUTES))) {
+                $this->remember($chat, (string) $message->body);
+
+                return;
+            }
+
             // Pesan di detik yang sama diurutkan dengan id (UUID v7 berurutan waktu), supaya pesan beruntun dijawab sekali saja.
             $newer = WaMessage::where('chat_id', $chat->getKey())
                 ->where(fn ($query) => $query->where('sent_at', '>', $message->sent_at)
@@ -241,6 +253,14 @@ class WhatsAppAgent
 
             if ($result['silent']) {
                 return; // obrolan sudah ditutup lawan bicara ("makasih", "ok", 👍): tidak dibalas
+            }
+
+            // AI tidak menulis apa pun (tanpa penanda [ADMIN]): diam dan catat untuk admin. Kalimat "saya sambungkan ke tim bizbos"
+            // hanya untuk yang memang diserahkan ke admin (komplain, refund, di luar kemampuan agent).
+            if ($result['empty'] ?? false) {
+                $this->remember($chat, (string) $message->body);
+
+                return;
             }
 
             if ($result['handoff'] || $result['text'] === null) {
