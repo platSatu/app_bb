@@ -57,7 +57,8 @@ class WhatsAppAgent
     {
         $lower = mb_strtolower($text);
 
-        return preg_match('/(terima\s*kasih|terimakasih|makasih)\s+(telah|sudah)\s+menghubungi|ada\s+yang\s+(bisa|dapat)\s+(kami\s+)?(bantu|dibantu)|apa\s+yang\s+(bisa|dapat)\s+kami\s+bantu/u', $lower) === 1
+        return ! self::promisesLaterReply($lower)
+            && preg_match('/(terima\s*kasih|terimakasih|makasih)\s+(telah|sudah)\s+menghubungi|ada\s+yang\s+(bisa|dapat)\s+(kami\s+)?(bantu|dibantu)|apa\s+yang\s+(bisa|dapat)\s+kami\s+bantu/u', $lower) === 1
             && preg_match('/(ketik|balas|pilih)\s+(angka|nomor|menu)|di\s*luar\s+jam|mengisi|isi\s+data|format/u', $lower) !== 1
             && preg_match_all('/(^|\n)\s*\d{1,2}[.)]\s+\S/u', $text) < 3
             && preg_match_all('/(^|\n)[^\n:]{2,40}:\s*(?=\n|$)/u', $text) < 3;
@@ -82,8 +83,28 @@ class WhatsAppAgent
             .'(terima\s*kasih|terimakasih|makasih)\s+(telah|sudah|atas)\s+(menghubungi|ketertarikan|pesan)|'
             .'(ketik|balas|pilih)\s+(angka|nomor|menu|salah\s*satu|info)|di\s*luar\s+jam\s+(kerja|operasional|layanan)|'
             .'(mohon|silakan|silahkan)\s+(terlebih\s+dahulu\s+)?(untuk\s+)?(mengisi|isi)|tidak\s+merubah\s+format/u', $text) === 1
+            || self::promisesLaterReply($text)
             || preg_match_all('/(^|\n)\s*\d{1,2}[.)]\s+\S/u', $text) >= 3 // daftar menu bernomor 1. 2. 3.
             || preg_match_all('/(^|\n)[^\n:]{2,40}:\s*(?=\n|$)/u', $text) >= 3; // formulir kosong "Nama :", "Kelas :", ...
+    }
+
+    /**
+     * Janji dibalas nanti ala pesan otomatis: "tim kami akan segera menanggapi", "chat kamu akan segera kami respon",
+     * "dibalas di jam operasional". Sambutan seperti ini bukan undangan bicara: agent menunggu orangnya membalas sendiri.
+     */
+    public static function promisesLaterReply(string $text): bool
+    {
+        $text = mb_strtolower($text);
+
+        return preg_match('/\b(akan|segera)\s+(segera\s+)?(kami\s+|kita\s+)?(segera\s+)?(balas|membalas|dibalas|respon|merespon|direspon|tanggapi|menanggapi|ditanggapi)\b|'
+            .'\bwill\s+(get\s+back|reply|respond)\b/u', $text) === 1
+            // "dibalas/direspon di jam operasional": hanya bersama kata membalas, supaya "kami buka jam kerja 09.00" dari orangnya tetap dijawab.
+            || (preg_match('/\bjam\s+(operasional|kerja|layanan)\b/u', $text) === 1 && preg_match('/\b(di|me)?(balas|respon|tanggapi|hubungi)\w*/u', $text) === 1);
+    }
+
+    private static function repliedKey(string $chatId): string
+    {
+        return 'agent-wa-replied:'.$chatId;
     }
 
     /** Lama agent diam di satu chat setelah admin membalas sendiri. */
@@ -149,11 +170,17 @@ class WhatsAppAgent
             // Sudah ada pesan lain setelah pesan ini (balasan siapa pun, atau pesan baru dari orangnya): job lain yang menangani.
             // Lokasi, foto, stiker & voice note dari orangnya tidak diproses bot (tidak punya job), jadi tidak dihitung:
             // kalau dihitung, pesan teks sebelumnya ikut tidak terjawab.
-            $newer = WaMessage::where('chat_id', $chat->getKey())->where('sent_at', '>', $message->sent_at)
+            // Pesan di detik yang sama diurutkan dengan id (UUID v7 berurutan waktu), supaya pesan beruntun dijawab sekali saja.
+            $newer = WaMessage::where('chat_id', $chat->getKey())
+                ->where(fn ($query) => $query->where('sent_at', '>', $message->sent_at)
+                    ->orWhere(fn ($same) => $same->where('sent_at', $message->sent_at)->where('id', '>', $message->getKey())))
                 ->where(fn ($query) => $query->where('from_me', true)->orWhereIn('type', ['text', 'contact']))
                 ->exists();
 
-            if ($newer) {
+            // Balasan agent yang baru terkirim belum tentu sudah tercatat di chat: pesan yang masuk sebelum balasan itu sudah terjawab.
+            $repliedAt = Cache::get(self::repliedKey($chat->getKey()));
+
+            if ($newer || ($repliedAt && $message->sent_at && $message->sent_at->timestamp <= $repliedAt)) {
                 return;
             }
 
@@ -228,6 +255,7 @@ class WhatsAppAgent
             }
 
             if ($router->nudge($chat->refresh(), $result['text'])) {
+                Cache::put(self::repliedKey($chat->getKey()), now()->timestamp, now()->addMinutes(10));
                 // Driver cache database tidak membuat kunci saat increment, jadi dibuat dulu.
                 Cache::add($this->hourKey(), 0, now()->addHours(2));
                 Cache::increment($this->hourKey());
