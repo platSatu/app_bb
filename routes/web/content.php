@@ -26,6 +26,8 @@ Route::middleware(['auth', 'superadmin'])->prefix('superadmin/tools')->name('sup
 
         Route::get('/', 'index')->middleware($view)->name('index');
         Route::get('settings', 'settings')->middleware($view)->name('settings');
+        Route::get('create', 'create')->middleware($manage)->name('create');
+        Route::post('/', 'store')->middleware([$manage, 'throttle:20,1'])->name('store');
         Route::put('settings', 'updateSettings')->middleware([$manage, 'throttle:20,1'])->name('settings.update');
         Route::post('plan', 'plan')->middleware([$manage, 'throttle:5,10'])->name('plan');
         Route::get('plan/status', 'planStatus')->middleware([$view, 'throttle:60,1'])->name('plan.status');

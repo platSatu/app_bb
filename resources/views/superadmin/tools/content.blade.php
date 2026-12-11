@@ -29,13 +29,7 @@
 @endpush
 
 @section('content')
-    <ul class="nav nav-tabs mb-3">
-        <li class="nav-item"><a class="nav-link {{ $tab === 'list' ? 'active' : '' }}" href="{{ route('superadmin.tools.content.index') }}"><i class="ri-calendar-schedule-line me-1"></i>Konten</a></li>
-        <li class="nav-item"><a class="nav-link {{ $tab === 'settings' ? 'active' : '' }}" href="{{ route('superadmin.tools.content.settings') }}"><i class="ri-robot-2-line me-1"></i>Buat Rencana & Pengaturan</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ route('superadmin.tools.content.research.index') }}"><i class="ri-search-eye-line me-1"></i>Riset</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ route('superadmin.tools.content.seo.index') }}"><i class="ri-line-chart-line me-1"></i>SEO & Kompetitor</a></li>
-        <li class="nav-item"><a class="nav-link" href="{{ route('superadmin.tools.social.index') }}"><i class="ri-share-line me-1"></i>Akun Sosmed</a></li>
-    </ul>
+    @include('superadmin.tools.partials.content-tabs', ['active' => $tab === 'settings' ? 'settings' : 'list'])
 
     @if ($errors->any())
         <div class="alert alert-danger"><i class="ri-error-warning-line"></i> {{ $errors->first() }}</div>
@@ -225,6 +219,11 @@
             <div class="alert alert-light border small"><i class="ri-share-line"></i> Belum ada akun sosmed yang tersambung. Sambungkan Instagram, Facebook, TikTok atau YouTube di
                 <a href="{{ route('superadmin.tools.social.index') }}">Akun Sosmed</a> supaya konten bisa dijadwalkan.</div>
         @endif
+
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div class="text-muted small">Punya foto atau video sendiri? Unggah sekali, langsung ke semua akun sosmed.</div>
+            <a href="{{ route('superadmin.tools.content.create') }}" class="btn btn-primary"><i class="ri-add-line me-1"></i> Posting baru</a>
+        </div>
 
         <div class="card">
             <div class="card-body">

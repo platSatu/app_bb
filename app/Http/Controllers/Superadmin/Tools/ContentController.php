@@ -28,6 +28,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Superadmin › Tools › Konten Harian: rencana konten dari Agent Konten, persetujuan (sudah dibaca), media otomatis,
  * dan jadwal upload ke akun sosmed (Tools › Akun Sosmed).
  *
+ * Posting Baru: unggah konten sendiri (seperti di Instagram), lalu diposting sekarang atau terjadwal ke beberapa akun
+ * sekaligus. Memakai alur yang sama dengan konten Agent: media (ContentMedia) -> jadwal (scheduleOne) -> content:publish.
+ *
  * Aksi massal (setujui, buat media, jadwalkan, batalkan jadwal, hapus) bekerja untuk konten yang dicentang,
  * atau "semua hasil filter" (maks BULK_MAX). Konten yang statusnya tidak cocok untuk aksi itu dilewati.
  */
@@ -74,6 +77,69 @@ class ContentController extends Controller
             'videoModels' => $models['video'],
             'prices' => collect(ContentPost::FORMATS)->keys()->mapWithKeys(fn ($f) => [$f => $this->media->priceHint($setting, $f)]),
         ]);
+    }
+
+    /** Posting Baru: halaman unggah seperti Instagram. */
+    public function create(): View
+    {
+        return view('superadmin.tools.content-create', [
+            'accounts' => SocialAccount::connected()->orderBy('platform')->orderBy('name')->get(),
+            'maxSlides' => ContentPost::MAX_SLIDES,
+        ]);
+    }
+
+    /** Simpan unggahan sendiri, lalu jadwalkan (sekarang = diposting dalam 1 menit oleh content:publish). */
+    public function store(Request $request): RedirectResponse
+    {
+        $format = (string) $request->input('format');
+        [$fileRules, $fileMessages] = $this->fileRules($format);
+
+        $data = $request->validate($this->scheduleRules() + $fileRules + [
+            'format' => ['required', Rule::in(array_keys(ContentPost::FORMATS))],
+            'caption' => ['nullable', 'string', 'max:2000'],
+            'hashtags' => ['nullable', 'string', 'max:1000'],
+            'when' => ['required', Rule::in(['now', 'later'])],
+            'publish_at' => ['nullable', 'required_if:when,later', 'date', 'after:now', 'before:'.now()->addDays(75)->toDateString()],
+            'accounts' => ['required', 'array', 'min:1'],
+            'accounts.*' => ['uuid'],
+        ], $fileMessages + ['accounts.required' => 'Pilih minimal satu akun tujuan.', 'publish_at.after' => 'Jadwal tayang harus setelah sekarang.'],
+            ['accounts' => 'akun tujuan', 'files' => 'file media', 'files.*' => 'file media', 'publish_at' => 'jadwal tayang']);
+
+        $at = $data['when'] === 'later' ? Carbon::parse($data['publish_at']) : now();
+        $caption = trim((string) ($data['caption'] ?? ''));
+        // Judul internal (daftar Konten): baris pertama caption, atau format + tanggal.
+        $title = mb_substr(trim(strtok($caption, "\n") ?: ''), 0, 80) ?: ContentPost::FORMATS[$format][0].' · '.$at->translatedFormat('d M Y H:i');
+        $clean = ContentAgent::clean(['title' => $title, 'caption' => $caption, 'hashtags' => $data['hashtags'] ?? ''], $format);
+
+        $post = ContentPost::create([
+            'publish_date' => $at->toDateString(),
+            'publish_time' => $at->format('H:i'),
+            'format' => $format,
+            'pillar' => 'Unggahan sendiri',
+            'title' => $clean['title'],
+            'caption' => $clean['caption'],
+            'hashtags' => $clean['hashtags'],
+        ]);
+        $post->forceFill(['status' => 'approved', 'approved_at' => now(), 'approved_by' => $request->user()->getKey()])->save();
+
+        try {
+            $this->media->replaceWithUpload($post, $request->file('files'));
+            $error = $this->scheduleOne($post->fresh(), $data['accounts'], $this->tiktokOptions($data), $request->user());
+        } catch (RuntimeException $e) {
+            $error = $e->getMessage();
+        }
+
+        if ($error) {
+            // Belum ada yang terkirim: buang konten & filenya supaya tidak menumpuk di daftar.
+            ContentMedia::deleteFiles($post->fresh()?->mediaFiles() ?? []);
+            $post->delete();
+
+            return back()->withInput($request->except('files'))->with('error', 'Belum diposting: '.$error.'.');
+        }
+
+        return redirect()->route('superadmin.tools.content.index', ['status' => 'scheduled'])->with('success', $data['when'] === 'now'
+            ? 'Konten sedang diposting ke '.count($data['accounts']).' akun, biasanya dalam 1–2 menit. Status tiap akun terlihat di daftar.'
+            : 'Konten dijadwalkan '.$at->translatedFormat('l, d M Y H:i').' WIB ke '.count($data['accounts']).' akun.');
     }
 
     public function updateSettings(Request $request): RedirectResponse
@@ -258,15 +324,8 @@ class ContentController extends Controller
             return back()->with('error', 'Setujui kontennya dulu (dan belum dijadwalkan) sebelum mengganti media.');
         }
 
-        $rules = $post->isVideo()
-            ? ['files' => ['required', 'array', 'size:1'], 'files.*' => ['file', 'mimetypes:video/mp4,video/quicktime', 'max:307200']]
-            : ['files' => ['required', 'array', $post->format === 'carousel' ? 'between:2,'.ContentPost::MAX_SLIDES : 'size:1'],
-                'files.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192', 'dimensions:min_width=320,min_height=320,max_width=6000,max_height=6000']];
-
-        $request->validate($rules, [
-            'files.size' => $post->isVideo() ? 'Unggah tepat 1 video MP4/MOV.' : 'Unggah tepat 1 gambar.',
-            'files.between' => 'Carousel butuh 2–'.ContentPost::MAX_SLIDES.' gambar.',
-        ], ['files' => 'file media', 'files.*' => 'file media']);
+        [$rules, $messages] = $this->fileRules($post->format);
+        $request->validate($rules, $messages, ['files' => 'file media', 'files.*' => 'file media']);
 
         if (in_array($post->media_status, ['queued', 'processing'], true)) {
             return back()->with('error', 'Media konten ini sedang dibuat AI. Tunggu selesai dulu.');
@@ -518,6 +577,27 @@ class ContentController extends Controller
         }
 
         return true;
+    }
+
+    /**
+     * Aturan file media per format (dipakai "Unggah media sendiri" dan Posting Baru).
+     *
+     * @return array{0: array<string, mixed>, 1: array<string, string>}
+     */
+    private function fileRules(string $format): array
+    {
+        $video = $format === 'reel';
+
+        return [
+            $video
+                ? ['files' => ['required', 'array', 'size:1'], 'files.*' => ['file', 'mimetypes:video/mp4,video/quicktime', 'max:307200']]
+                : ['files' => ['required', 'array', $format === 'carousel' ? 'between:2,'.ContentPost::MAX_SLIDES : 'size:1'],
+                    'files.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192', 'dimensions:min_width=320,min_height=320,max_width=6000,max_height=6000']],
+            [
+                'files.size' => $video ? 'Unggah tepat 1 video MP4/MOV.' : 'Unggah tepat 1 gambar.',
+                'files.between' => 'Carousel butuh 2–'.ContentPost::MAX_SLIDES.' gambar.',
+            ],
+        ];
     }
 
     private function scheduleRules(): array
