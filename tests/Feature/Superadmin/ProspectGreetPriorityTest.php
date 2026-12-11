@@ -48,9 +48,10 @@ it('konteks prospek hanya data & penanda; gaya dan alur ikut Arahan gaya admin',
         'source' => 'Google Maps', 'owner' => 'Bu Rina']]);
     $known = $brain->dynamic($setting, ['prospect' => ['name' => 'Les Piano Nada', 'segment' => 'Kursus musik', 'known' => true]]);
 
-    expect($stranger)->toContain('ARAHAN GAYA DARI ADMIN', 'Sekolah musik', 'Google Maps', 'Bu Rina', '[PJ:', BizbosBrain::INTERESTED,
-        BizbosBrain::DECLINED, 'kartu kontak')
+    // Data prospek per percakapan; aturan penanda & tawaran ada di bagian tetap (stable) supaya ikut di-cache.
+    expect($stranger)->toContain('ARAHAN GAYA DARI ADMIN', 'Sekolah musik', 'Google Maps', 'Bu Rina', 'ATURAN PROSPEK')
         ->not->toContain('Balasan kedua', 'SETIAP balasan harus diakhiri')
+        ->and($brain->stable($setting))->toContain('[PJ:', BizbosBrain::INTERESTED, BizbosBrain::DECLINED, 'kartu kontak')
         ->and($known)->toContain('PRIORITAS')->not->toContain('pernah berkunjung ke usahanya')
         ->and($stranger)->not->toContain('PRIORITAS')
         // Aturan diam berlaku untuk semua chat (juga prospek yang sudah menolak), bukan hanya konteks prospek.
