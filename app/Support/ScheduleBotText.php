@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\ScheduleAttendance;
 use App\Models\ScheduleRescheduleRequest;
 use App\Models\ScheduleSession;
 use App\Models\ScheduleStudent;
@@ -68,6 +69,30 @@ final class ScheduleBotText
     public static function excusedSoon(ScheduleStudent $student): string
     {
         return "Terima kasih sudah mengabari, izin {$student->name} hari ini sudah kami catat 🙏 Semoga lancar urusannya ya.";
+    }
+
+    /** Balasan 1/2 yang baru datang setelah les dimulai (hari yang sama). Hanya menjawab sesuai absensi, tidak mengubahnya. */
+    public static function late(ScheduleAttendance $attendance, bool $excuse): string
+    {
+        $name = $attendance->student->name;
+        $session = $attendance->session;
+        $start = $session->start_at->format('H.i');
+
+        return match (true) {
+            $excuse => "Terima kasih sudah mengabari 🙏 Les {$name} pukul {$start} sudah dimulai, jadi kabar ini kami teruskan ke admin.",
+            $attendance->status === ScheduleAttendance::STATUS_PRESENT => "Terima kasih, {$name} sudah tercatat hadir"
+                .($attendance->scanned_at ? ' pukul '.$attendance->scanned_at->format('H.i') : '').' ✅',
+            $session->end_at->isFuture() => "Les {$name} sudah dimulai pukul {$start}, ditunggu di kelas ya 😊",
+            $attendance->status === ScheduleAttendance::STATUS_ABSENT => "Les tadi sudah selesai dan {$name} tercatat belum hadir. Kalau keliru, balas pesan ini ya, admin kami bantu cek 🙏",
+            default => "Terima kasih 🙏 Les {$name} tadi sudah selesai, kehadirannya dicatat langsung oleh pengajar ya.",
+        };
+    }
+
+    /** Ke admin: orang tua baru mengabari berhalangan setelah les dimulai. */
+    public static function lateExcuseAdmin(ScheduleAttendance $attendance): string
+    {
+        return "Info 🔔 {$attendance->student->name} membalas *berhalangan* untuk les ".self::when($attendance->session)
+            .", tapi pesannya baru masuk setelah les dimulai.\n\nStatus absensi tidak diubah otomatis. Silakan cek dan atur lewat website kalau perlu (Schedules › Sesi & Absensi).";
     }
 
     /** @param list<array{start:string,end:string}> $slots */

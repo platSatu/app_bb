@@ -170,3 +170,67 @@ it('pengajuan bisa disetujui di website, tapi tidak oleh owner branch lain', fun
     expect($request->refresh()->status)->toBe(ScheduleRescheduleRequest::STATUS_DONE)
         ->and($request->reviewed_via)->toBe('web');
 });
+
+it('balas 1 telat saat les berjalan: dijawab sesuai absensi, absensi tidak diubah', function () {
+    $s = swbSetup();
+    swbOpenReminder($s);
+    $this->travelTo($s['session']->start_at->copy()->addMinutes(10));
+
+    expect(swbSay($s['parentChat'], '1'))->toContain('sudah dimulai pukul 10.30')->toContain('ditunggu di kelas')
+        ->and($s['attendance']->refresh()->status)->toBe(ScheduleAttendance::STATUS_PENDING)
+        ->and($s['attendance']->response)->toBeNull()
+        ->and(WaScheduleConversation::count())->toBe(0);
+});
+
+it('balas 1 telat setelah absen datang: jam hadirnya disebut', function () {
+    $s = swbSetup();
+    swbOpenReminder($s);
+    $s['attendance']->forceFill(['status' => ScheduleAttendance::STATUS_PRESENT, 'scanned_at' => $s['session']->start_at->copy()->addMinutes(5)])->save();
+    $this->travelTo($s['session']->start_at->copy()->addMinutes(10));
+
+    expect(swbSay($s['parentChat'], '1'))->toContain('Natan sudah tercatat hadir pukul 10.35');
+});
+
+it('balas 1 telat setelah les selesai dan tercatat alpa: diarahkan ke admin, absensi tetap', function () {
+    $s = swbSetup();
+    swbOpenReminder($s);
+    $s['attendance']->forceFill(['status' => ScheduleAttendance::STATUS_ABSENT])->save();
+    $this->travelTo($s['session']->end_at->copy()->addHour());
+
+    $reply = app(ScheduleBot::class)->reply($s['parentChat'], '1', '1');
+    expect($reply->text)->toContain('tercatat belum hadir')->toContain('admin kami bantu cek')
+        ->and($reply->handover)->toBeTrue()
+        ->and($s['attendance']->refresh()->status)->toBe(ScheduleAttendance::STATUS_ABSENT);
+});
+
+it('balas 2 telat: tidak dicatat izin, admin dikabari dan bot dijeda untuk admin', function () {
+    $s = swbSetup();
+    swbOpenReminder($s);
+    $this->travelTo($s['session']->start_at->copy()->addMinutes(5));
+
+    $reply = app(ScheduleBot::class)->reply($s['parentChat'], '2', '2');
+    expect($reply->text)->toContain('kami teruskan ke admin')
+        ->and($reply->handover)->toBeTrue()
+        ->and($s['attendance']->refresh()->status)->toBe(ScheduleAttendance::STATUS_PENDING)
+        ->and(ScheduleRescheduleRequest::count())->toBe(0)
+        ->and(collect($this->sent)->firstWhere('to', SWB_OWNER)['text'])->toContain('Natan')->toContain('berhalangan');
+});
+
+it('pesan selain 1/2 setelah les dimulai diperlakukan seperti chat biasa', function () {
+    $s = swbSetup();
+    swbOpenReminder($s);
+    $this->travelTo($s['session']->start_at->copy()->addMinutes(5));
+
+    expect(swbSay($s['parentChat'], 'halo kak'))->toBeNull()
+        ->and(WaScheduleConversation::count())->toBe(0);
+});
+
+it('balasan 1 keesokan harinya diperlakukan seperti chat biasa', function () {
+    $s = swbSetup();
+    swbOpenReminder($s);
+    $this->travelTo($s['session']->start_at->copy()->addDay());
+
+    expect(swbSay($s['parentChat'], '1'))->toBeNull()
+        ->and(WaScheduleConversation::count())->toBe(0)
+        ->and(collect($this->sent)->where('to', SWB_PARENT))->toBeEmpty();
+});

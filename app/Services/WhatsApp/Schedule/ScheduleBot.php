@@ -135,7 +135,13 @@ class ScheduleBot
             $conversation = Conversation::where('branch_id', $chat->branch_id)->where('phone', $phone)->lockForUpdate()->first();
 
             if ($conversation?->expires_at->isPast()) {
+                $late = $this->late($conversation, $text);
                 $conversation->delete();
+
+                if ($late) {
+                    return $late;
+                }
+
                 $conversation = null;
             }
 
@@ -160,6 +166,38 @@ class ScheduleBot
     }
 
     // ------------------------------------------------------------------ Murid / orang tua
+
+    /**
+     * Balasan 1/2 atas pengingat yang baru datang setelah les dimulai, masih di hari yang sama: dijawab sesuai absensi
+     * supaya orang tua tidak merasa dicuekin. Absensi tidak diubah; berhalangan diteruskan ke admin (bot dijeda untuk admin).
+     * Lewat dari hari itu, atau pesan selain 1/2: null, diperlakukan seperti chat biasa.
+     */
+    private function late(Conversation $conversation, string $text): ?BotReply
+    {
+        if ($conversation->role !== Conversation::ROLE_STUDENT || $conversation->step !== Conversation::STEP_CONFIRM || ! in_array($text, ['1', '2'], true)) {
+            return null;
+        }
+
+        $attendance = ScheduleAttendance::with(['student', 'session.branch.user:id,handphone'])->find($conversation->context('attendance_id'));
+        $session = $attendance?->session;
+
+        if (! $session || $session->branch_id !== $conversation->branch_id || ! $session->start_at->isToday() || $session->start_at->isFuture()
+            || User::normalizePhone($attendance->student?->phone) !== $conversation->phone) {
+            return null;
+        }
+
+        if ($session->status === ScheduleSession::STATUS_CANCELLED) {
+            return new BotReply(Text::expired());
+        }
+
+        $excuse = $text === '2';
+
+        if ($excuse) {
+            SendWaNotification::queue($session->branch_id, ScheduleNotice::BOT, RescheduleService::adminPhone($session->branch), Text::lateExcuseAdmin($attendance));
+        }
+
+        return new BotReply(Text::late($attendance, $excuse), $excuse || ($attendance->status === ScheduleAttendance::STATUS_ABSENT && $session->end_at->isPast()));
+    }
 
     private function student(Conversation $conversation, WaChat $chat, string $text, string $raw): ?BotReply
     {
