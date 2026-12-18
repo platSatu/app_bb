@@ -7,8 +7,10 @@ use App\Http\Controllers\Api\Murid\BaseController as Murid;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Portal\Concerns\InPortal;
 use App\Models\User;
+use App\Services\Referral\ReferralService;
 use App\Support\Menu;
 use App\Support\PortalMenu;
+use App\Support\ProfileMenu;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 
@@ -46,7 +48,8 @@ abstract class BaseController extends Controller
     }
 
     /**
-     * Data akun untuk aplikasi: peran yang dimiliki, anak (peran murid), dan menu per peran.
+     * Data akun untuk aplikasi: peran yang dimiliki, anak (peran murid), menu per peran, dan isi dropdown profil web
+     * (kode referral, saldo, menu profil).
      * Pemilik: grup menu aplikasi yang paketnya aktif. Pengajar: menu portal pengajar di branch yang paket Jadwal-nya aktif.
      */
     protected function account(User $user): array
@@ -55,8 +58,14 @@ abstract class BaseController extends Controller
         $teaching = $this->teachers($user)->isNotEmpty();
         $owner = $user->isPlatformTeam() ? [] : self::ownerMenu($user);
 
+        $referral = app(ReferralService::class)->codeFor($user);
+
         return [
             'user' => ['name' => $user->name, 'email' => $user->email],
+            'referral' => ['code' => $referral->code, 'link' => $referral->link()],
+            'balance' => (int) $user->wallet?->balance,
+            'profile_menu' => array_map(fn (array $item) => [...self::item($item[0], $item[1], $item[0]), 'icon' => $item[2]], ProfileMenu::items($user)),
+            'deposit_path' => route('account.deposits.create', [], false),
             'roles' => array_values(array_filter([
                 $owner ? ['key' => 'owner', 'label' => 'Pemilik / Admin'] : null,
                 $teaching ? ['key' => 'teacher', 'label' => 'Pengajar'] : null,

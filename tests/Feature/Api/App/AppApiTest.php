@@ -123,3 +123,28 @@ it('sidebar portal web tetap sama setelah daftarnya dipindah ke PortalMenu', fun
         ->assertSeeInOrder(['Pengajar', 'Jadwal Mengajar', 'Scan Absen', 'Absen Murid', 'Progres Murid'])
         ->assertDontSee('Riwayat Kehadiran');
 });
+
+it('halaman Akun aplikasi berisi isi dropdown profil web: referral, saldo, dan menu profil yang sama', function () {
+    $s = aapSetup();
+
+    $data = aapLogin($this, $s['owner']);
+
+    expect(collect($data['profile_menu'])->pluck('label')->all())->toBe(['My Account', 'Beli Paket', 'Redeem Voucher', 'History', 'Settings', 'Panduan & Tutorial'])
+        ->and($data['profile_menu'][0]['path'])->toBe(route('profile.edit', [], false))
+        ->and($data['referral']['code'])->toBe($s['owner']->referralCode()->value('code'))
+        ->and($data['balance'])->toBe(0)
+        ->and($data['deposit_path'])->toBe(route('account.deposits.create', [], false));
+
+    // Header web memakai daftar yang sama.
+    $this->actingAs($s['owner'])->get('/dashboard')->assertOk()
+        ->assertSeeInOrder(['My Account', 'Beli Paket', 'Redeem Voucher', 'History', 'Settings', 'Panduan &amp; Tutorial'], false);
+});
+
+it('halaman web yang dibuka dari aplikasi tampil tanpa header & sidebar web, di browser biasa tetap seperti biasa', function () {
+    $s = aapSetup();
+
+    $this->actingAs($s['owner'])->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 15) bizbosApp')->get('/dashboard')
+        ->assertOk()->assertSee('<body class="in-app">', false);
+    $this->actingAs($s['owner'])->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 15) Chrome/140')->get('/dashboard')
+        ->assertOk()->assertDontSee('in-app', false);
+});

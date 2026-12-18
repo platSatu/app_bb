@@ -24,11 +24,23 @@
             display: none;
         }
     </style>
+    @php
+        // Dibuka dari aplikasi Android bizbos (WebView menambahkan "bizbosApp" di user agent):
+        // header, sidebar, judul halaman & footer web disembunyikan karena aplikasi sudah punya navigasinya sendiri.
+        $inApp = str_contains((string) request()->userAgent(), 'bizbosApp');
+    @endphp
+    @if ($inApp)
+        <style>
+            body.in-app .app-header, body.in-app .pe-app-sidebar, body.in-app .sidebar-backdrop, body.in-app .main-breadcrumb,
+            body.in-app .footer, body.in-app .progress-wrap { display: none !important; }
+            body.in-app .app-wrapper { margin-inline-start: 0; padding-top: 1rem; min-height: 100vh; }
+        </style>
+    @endif
     @stack('styles')
     @include('layouts.partials.meta-pixel')
 </head>
 
-<body>
+<body @class(['in-app' => $inApp])>
 <div id="layout-wrapper">
     @include('layouts.partials.header')
     <div class="header-wrapper"></div>

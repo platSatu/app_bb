@@ -120,38 +120,14 @@
                             </div>
                         </div>
                         <ul class="list-unstyled mb-0">
-                            <li class="profile-item">
-                                <a href="{{ route('profile.edit') }}" class="text-body">
-                                    <i class="ri-user-line me-3"></i>My Account
-                                </a>
-                            </li>
-                            @unless (Auth::user()->isPlatformTeam())
+                            {{-- Daftarnya di App\Support\ProfileMenu (dipakai juga halaman Akun aplikasi Android). --}}
+                            @foreach (\App\Support\ProfileMenu::items(Auth::user()) as [$route, $label, $icon])
                                 <li class="profile-item">
-                                    <a href="{{ route('packages.catalog') }}" class="text-body">
-                                        <i class="ri-vip-crown-line me-3"></i>Beli Paket
+                                    <a href="{{ route($route) }}" class="text-body">
+                                        <i class="{{ $icon }} me-3"></i>{{ $label }}
                                     </a>
                                 </li>
-                                <li class="profile-item">
-                                    <a href="{{ route('packages.redeem') }}" class="text-body">
-                                        <i class="ri-coupon-2-line me-3"></i>Redeem Voucher
-                                    </a>
-                                </li>
-                            @endunless
-                            <li class="profile-item">
-                                <a href="{{ route('profile.history') }}" class="text-body">
-                                    <i class="ri-history-line me-3"></i>History
-                                </a>
-                            </li>
-                            <li class="profile-item">
-                                <a href="{{ route('settings.company.show') }}" class="text-body">
-                                    <i class="ri-settings-3-line me-3"></i>Settings
-                                </a>
-                            </li>
-                            <li class="profile-item">
-                                <a href="{{ route('guides.index') }}" class="text-body">
-                                    <i class="ri-book-open-line me-3"></i>Panduan & Tutorial
-                                </a>
-                            </li>
+                            @endforeach
                             <li class="profile-item">
                                 <form method="POST" action="{{ route('logout') }}">
                                     @csrf
