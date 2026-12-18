@@ -9,35 +9,17 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * Masuk / keluar aplikasi bizbos dengan token Sanctum (berlaku 90 hari). Satu login untuk semua peran;
- * akun tanpa peran (paket habis, belum terhubung ke murid/pengajar) dan tim platform ditolak dengan pesan jelas.
+ * tim platform (superadmin/staff) ditolak dengan pesan jelas. Daftar & Google: RegisterController, GoogleController.
  */
 class AuthController extends BaseController
 {
     use ChecksCredentials;
 
-    private const TOKEN_DAYS = 90;
-
     public function login(Request $request): JsonResponse
     {
         [$user, $data] = $this->checkCredentials($request, 'Aplikasi bizbos');
 
-        if ($user->isPlatformTeam()) {
-            return $this->fail(self::PLATFORM_MESSAGE, 403);
-        }
-
-        $account = $this->account($user);
-
-        if ($account['roles'] === []) {
-            return $this->fail(self::NO_ROLE_MESSAGE, 403);
-        }
-
-        $token = $user->createToken(self::tokenName('app', $data['device'] ?? null), self::ABILITIES, now()->addDays(self::TOKEN_DAYS));
-
-        return $this->ok([
-            'token' => $token->plainTextToken,
-            'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
-            ...$account,
-        ]);
+        return $this->issue($user, $data['device'] ?? null);
     }
 
     /** Keluar: token yang sedang dipakai langsung dihapus. */
@@ -55,8 +37,6 @@ class AuthController extends BaseController
     /** Data akun terbaru; dipanggil tiap aplikasi dibuka, jadi peran & menu ikut perubahan langganan. */
     public function me(Request $request): JsonResponse
     {
-        $account = $this->account($this->appUser($request));
-
-        return $account['roles'] === [] ? $this->fail(self::NO_ROLE_MESSAGE, 403) : $this->ok($account);
+        return $this->ok($this->account($this->appUser($request)));
     }
 }

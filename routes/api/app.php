@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\App\AuthController;
+use App\Http\Controllers\Api\App\GoogleController;
+use App\Http\Controllers\Api\App\RegisterController;
 use App\Http\Controllers\Api\App\WebController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,6 +13,9 @@ use Illuminate\Support\Facades\Route;
  */
 Route::prefix('v1/app')->name('api.app.')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:20,1')->name('login');
+    Route::post('google', GoogleController::class)->middleware('throttle:20,1')->name('google');
+    Route::post('daftar', [RegisterController::class, 'store'])->middleware('throttle:5,1')->name('register');
+    Route::get('syarat', [RegisterController::class, 'terms'])->middleware('throttle:30,1')->name('terms');
 
     Route::middleware(['auth:sanctum', 'throttle:120,1'])->group(function () {
         Route::post('logout', [AuthController::class, 'logout'])->name('logout');

@@ -7,12 +7,15 @@ use App\Http\Controllers\Api\Murid\BaseController as Murid;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Portal\Concerns\InPortal;
 use App\Models\User;
+use App\Models\UserBranch;
 use App\Services\Referral\ReferralService;
 use App\Support\Menu;
 use App\Support\PortalMenu;
 use App\Support\ProfileMenu;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 /**
  * Dasar API aplikasi Android bizbos (/api/v1/app) untuk semua peran pelanggan: pemilik/admin, pengajar, murid/orang tua.
@@ -29,7 +32,23 @@ abstract class BaseController extends Controller
 
     public const PLATFORM_MESSAGE = 'Aplikasi untuk tim bizbos menyusul. Untuk sementara silakan pakai app.bizbos.id.';
 
-    public const NO_ROLE_MESSAGE = 'Akun ini belum punya akses di aplikasi. Pastikan paket layanan aktif, atau minta admin kursus menghubungkan akun Anda.';
+    private const TOKEN_DAYS = 90;
+
+    /** Token aplikasi (90 hari) + data akun; dipakai masuk dengan password, Google, dan daftar. */
+    protected function issue(User $user, ?string $device, int $status = 200): JsonResponse
+    {
+        if ($user->isPlatformTeam()) {
+            return $this->fail(self::PLATFORM_MESSAGE, 403);
+        }
+
+        $token = $user->createToken('app:'.Str::limit($device ?: 'android', 60, ''), self::ABILITIES, now()->addDays(self::TOKEN_DAYS));
+
+        return $this->ok([
+            'token' => $token->plainTextToken,
+            'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
+            ...$this->account($user),
+        ], $status);
+    }
 
     /** User dari token aplikasi yang masih berlaku; selain itu dijawab 401/403. */
     protected function appUser(Request $request): User
@@ -51,12 +70,16 @@ abstract class BaseController extends Controller
      * Data akun untuk aplikasi: peran yang dimiliki, anak (peran murid), menu per peran, dan isi dropdown profil web
      * (kode referral, saldo, menu profil).
      * Pemilik: grup menu aplikasi yang paketnya aktif. Pengajar: menu portal pengajar di branch yang paket Jadwal-nya aktif.
+     * Seperti di web, akun tanpa paket tetap bisa masuk sebagai pemilik: Beranda (ajakan buat branch / beli paket) & Akun,
+     * menunya muncul sendiri begitu paket aktif. Akun yang hanya murid / pengajar tidak diberi peran pemilik.
      */
     protected function account(User $user): array
     {
         $students = $this->students($user);
         $teaching = $this->teachers($user)->isNotEmpty();
         $owner = $user->isPlatformTeam() ? [] : self::ownerMenu($user);
+        $isOwner = ! $user->isPlatformTeam() && ($owner !== [] || UserBranch::where('user_id', $user->getKey())->exists()
+            || (! $teaching && $students->isEmpty()));
 
         $referral = app(ReferralService::class)->codeFor($user);
 
@@ -67,19 +90,19 @@ abstract class BaseController extends Controller
             'profile_menu' => array_map(fn (array $item) => [...self::item($item[0], $item[1], $item[0]), 'icon' => $item[2]], ProfileMenu::items($user)),
             'deposit_path' => route('account.deposits.create', [], false),
             'roles' => array_values(array_filter([
-                $owner ? ['key' => 'owner', 'label' => 'Pemilik / Admin'] : null,
+                $isOwner ? ['key' => 'owner', 'label' => 'Pemilik / Admin'] : null,
                 $teaching ? ['key' => 'teacher', 'label' => 'Pengajar'] : null,
                 $students->isNotEmpty() ? ['key' => 'student', 'label' => 'Murid / Orang tua'] : null,
             ])),
             'students' => $students->map(fn ($student) => Murid::student($student))->values()->all(),
             'menus' => [
-                'owner' => $owner,
+                'owner' => $isOwner ? [self::dashboard(), ...$owner] : [],
                 'teacher' => $teaching ? self::teacherMenu() : [],
             ],
         ];
     }
 
-    /** Sidebar owner (Menu::visibleSections) sebagai daftar grup, submenu diratakan dengan nama submenunya. */
+    /** Sidebar owner (Menu::visibleSections) sebagai daftar grup (tanpa Dashboard), submenu diratakan dengan nama submenunya. */
     private static function ownerMenu(User $user): array
     {
         $groups = Menu::visibleSections($user)
@@ -94,7 +117,7 @@ abstract class BaseController extends Controller
                     )))->values()->all(),
             ]))->values()->all();
 
-        return $groups ? [self::dashboard(), ...$groups] : [];
+        return $groups;
     }
 
     private static function teacherMenu(): array

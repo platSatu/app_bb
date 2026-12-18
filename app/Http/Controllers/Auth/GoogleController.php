@@ -4,12 +4,10 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Services\Referral\ReferralService;
-use Illuminate\Auth\Events\Registered;
+use App\Services\Auth\GoogleAccount;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 use Throwable;
@@ -20,7 +18,7 @@ use Throwable;
  */
 class GoogleController extends Controller
 {
-    public function __construct(private readonly ReferralService $referrals)
+    public function __construct(private readonly GoogleAccount $accounts)
     {
     }
 
@@ -48,51 +46,14 @@ class GoogleController extends Controller
             return $this->fail('Email akun Google Anda belum terverifikasi oleh Google.');
         }
 
-        $isNew = false;
-        $user = DB::transaction(function () use ($google, $email, $request, &$isNew) {
-            $user = User::where('google_id', $google->getId())->lockForUpdate()->first()
-                ?? User::where('email', $email)->lockForUpdate()->first();
-
-            if (! $user) {
-                $isNew = true;
-                $user = User::create([
-                    'name' => Str::limit($google->getName() ?: Str::before($email, '@'), 255, ''),
-                    'email' => $email,
-                    'password' => Str::random(40),
-                ]);
-                // Daftar lewat Google = menyetujui S&K (tertulis di bawah tombol Google).
-                $user->forceFill(['google_id' => $google->getId(), 'status' => User::STATUS_ACTIVE, 'email_verified_at' => now(), 'terms_accepted_at' => now(), 'terms_id' => \App\Models\WebTermCondition::current()?->getKey()])->save();
-                $this->referrals->recordSignup($user, $request->session()->pull('referral_code'));
-
-                return $user;
-            }
-
-            // Email sama tapi sudah tertaut ke akun Google lain: jangan ditimpa.
-            if ($user->google_id && $user->google_id !== $google->getId()) {
-                return null;
-            }
-
-            $fill = ['google_id' => $google->getId()];
-            // Belum pernah verifikasi email: Google membuktikan pemiliknya, jadi password lama
-            // (bisa saja dibuat orang lain yang mendaftar duluan) diganti dan sesi lama diputus.
-            if (! $user->email_verified_at) {
-                $fill += ['email_verified_at' => now(), 'password' => Str::random(40), 'remember_token' => Str::random(60)];
-            }
-            $user->forceFill($fill)->save();
-
-            return $user;
-        });
+        [$user, $isNew] = $this->accounts->resolve((string) $google->getId(), $email, $google->getName(), $request->session()->pull('referral_code'));
 
         if (! $user) {
-            return $this->fail('Email ini sudah terhubung dengan akun Google lain. Silakan masuk dengan email dan password.');
+            return $this->fail(GoogleAccount::LINKED_ELSEWHERE);
         }
 
         if (! $user->isActive()) {
             return $this->fail(User::INACTIVE_MESSAGE);
-        }
-
-        if ($isNew) {
-            event(new Registered($user));
         }
 
         Auth::login($user);

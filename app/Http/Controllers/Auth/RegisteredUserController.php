@@ -6,21 +6,17 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\WebTermCondition;
 use App\Rules\Turnstile;
+use App\Services\Auth\Registration;
 use App\Services\Referral\ReferralService;
-use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class RegisteredUserController extends Controller
 {
-    public function __construct(private readonly ReferralService $referrals)
+    public function __construct(private readonly ReferralService $referrals, private readonly Registration $registration)
     {
     }
 
@@ -47,34 +43,12 @@ class RegisteredUserController extends Controller
     {
         $request->merge(['handphone' => User::normalizePhone($request->input('handphone'))]);
 
-        $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)],
-            'handphone' => ['required', 'regex:/^62[1-9][0-9]{8,12}$/', Rule::unique(User::class)],
-            'password' => ['required', 'confirmed', Rules\Password::defaults()],
+        $data = $request->validate([
+            ...Registration::rules(),
             'cf-turnstile-response' => [new Turnstile()],
-            'terms' => ['accepted'],
-        ], [
-            'terms.accepted' => 'Centang persetujuan Syarat & Ketentuan dan Kebijakan Privasi untuk melanjutkan.',
-            'handphone.regex' => 'Nomor WhatsApp belum benar. Isi 9–13 digit tanpa awalan 0, contoh: 81234567890.',
-            'handphone.unique' => 'Nomor WhatsApp ini sudah terdaftar. Silakan masuk atau pakai nomor lain.',
-        ]);
+        ], Registration::messages());
 
-        $user = DB::transaction(function () use ($request) {
-            $user = User::create([
-                'name' => $request->name,
-                'email' => $request->email,
-                'handphone' => $request->handphone,
-                'password' => Hash::make($request->password),
-            ]);
-            $user->forceFill(['terms_accepted_at' => now(), 'terms_id' => WebTermCondition::current()?->getKey()])->save();
-
-            $this->referrals->recordSignup($user, $request->session()->pull('referral_code'));
-
-            return $user;
-        });
-
-        event(new Registered($user));
+        $user = $this->registration->create($data, $request->session()->pull('referral_code'));
 
         Auth::login($user);
         // Dikirim ke Meta Pixel sekali di halaman berikutnya (layouts.partials.meta-pixel).
