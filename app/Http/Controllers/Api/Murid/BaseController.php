@@ -31,7 +31,7 @@ abstract class BaseController extends Controller
 
     protected function fail(string $message, int $status, array $errors = []): JsonResponse
     {
-        return response()->json(array_filter(['success' => false, 'message' => $message, 'errors' => $errors ?: null]), $status);
+        return response()->json(['success' => false, 'message' => $message, ...($errors ? ['errors' => $errors] : [])], $status);
     }
 
     /**
