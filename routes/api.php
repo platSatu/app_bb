@@ -96,3 +96,6 @@ Route::prefix('frontend')->middleware('frontend.api-key')->group(function () {
 
 // Aplikasi Android murid / orang tua (token Sanctum), lihat routes/api/murid.php.
 require __DIR__.'/api/murid.php';
+
+// Aplikasi Android bizbos untuk semua peran pelanggan (token Sanctum), lihat routes/api/app.php.
+require __DIR__.'/api/app.php';

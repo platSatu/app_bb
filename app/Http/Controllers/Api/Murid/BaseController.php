@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Murid;
 
+use App\Http\Controllers\Api\Concerns\Responds;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Portal\Concerns\InPortal;
 use App\Models\ScheduleSession;
@@ -19,20 +20,10 @@ use Illuminate\Support\Collection;
  */
 abstract class BaseController extends Controller
 {
-    use InPortal;
+    use InPortal, Responds;
 
     /** Kemampuan token yang dibuat saat login aplikasi murid. */
     public const ABILITY = 'murid';
-
-    protected function ok(array $data, int $status = 200): JsonResponse
-    {
-        return response()->json(['success' => true, 'data' => $data], $status);
-    }
-
-    protected function fail(string $message, int $status, array $errors = []): JsonResponse
-    {
-        return response()->json(['success' => false, 'message' => $message, ...($errors ? ['errors' => $errors] : [])], $status);
-    }
 
     /**
      * Murid milik akun ini (paket Jadwal branch aktif). Menolak token selain token aplikasi murid, akun nonaktif,
