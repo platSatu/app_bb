@@ -93,3 +93,6 @@ Route::prefix('frontend')->middleware('frontend.api-key')->group(function () {
     Route::post('contact-messages', [FrontendContactMessageController::class, 'store'])->middleware('throttle:30,1');
     Route::post('visitor-log', [FrontendVisitorLogController::class, 'store']);
 });
+
+// Aplikasi Android murid / orang tua (token Sanctum), lihat routes/api/murid.php.
+require __DIR__.'/api/murid.php';
