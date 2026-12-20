@@ -40,7 +40,7 @@ class WebController extends BaseController
         $data = Cache::pull(self::cacheKey($key));
         $user = $data ? User::find($data['user']) : null;
 
-        if (! $user || ! $user->isActive() || $user->isPlatformTeam()) {
+        if (! $user || ! $user->isActive()) {
             return redirect()->route('login')->with('warning', 'Link sudah tidak berlaku. Silakan buka lagi dari aplikasi.');
         }
 

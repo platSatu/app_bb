@@ -18,10 +18,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 /**
- * Dasar API aplikasi Android bizbos (/api/v1/app) untuk semua peran pelanggan: pemilik/admin, pengajar, murid/orang tua.
- * Peran & menu dibaca dengan cara yang sama seperti sidebar web (Menu::visibleSections & PortalMenu),
- * jadi menu di aplikasi selalu sama dengan web dan ikut langganan yang aktif.
- * Tim platform (superadmin/staff) belum dilayani aplikasi; mereka tetap memakai web.
+ * Dasar API aplikasi Android bizbos (/api/v1/app) untuk semua peran: tim bizbos (superadmin/staff platform),
+ * pemilik/admin, pengajar, murid/orang tua. Peran & menu dibaca dengan cara yang sama seperti sidebar web
+ * (Menu::visibleSections & PortalMenu), jadi menu di aplikasi selalu sama dengan web, ikut izin role & langganan.
  */
 abstract class BaseController extends Controller
 {
@@ -30,18 +29,16 @@ abstract class BaseController extends Controller
     /** Kemampuan token login aplikasi. Token ini juga membawa "murid" supaya bisa membuka API murid (/api/v1/murid). */
     public const ABILITIES = ['app', Murid::ABILITY];
 
-    public const PLATFORM_MESSAGE = 'Aplikasi untuk tim bizbos menyusul. Untuk sementara silakan pakai app.bizbos.id.';
-
     private const TOKEN_DAYS = 90;
 
-    /** Token aplikasi (90 hari) + data akun; dipakai masuk dengan password, Google, dan daftar. */
+    /** Tim bizbos memegang akses superadmin: login aplikasi lebih pendek (aplikasi juga mengunci dengan sidik jari / PIN HP). */
+    private const PLATFORM_TOKEN_DAYS = 30;
+
+    /** Token aplikasi (90 hari, tim bizbos 30 hari) + data akun; dipakai masuk dengan password, Google, dan daftar. */
     protected function issue(User $user, ?string $device, int $status = 200): JsonResponse
     {
-        if ($user->isPlatformTeam()) {
-            return $this->fail(self::PLATFORM_MESSAGE, 403);
-        }
-
-        $token = $user->createToken('app:'.Str::limit($device ?: 'android', 60, ''), self::ABILITIES, now()->addDays(self::TOKEN_DAYS));
+        $days = $user->isPlatformTeam() ? self::PLATFORM_TOKEN_DAYS : self::TOKEN_DAYS;
+        $token = $user->createToken('app:'.Str::limit($device ?: 'android', 60, ''), self::ABILITIES, now()->addDays($days));
 
         return $this->ok([
             'token' => $token->plainTextToken,
@@ -59,17 +56,13 @@ abstract class BaseController extends Controller
             throw new HttpResponseException($this->fail('Sesi tidak berlaku. Silakan masuk kembali.', 401));
         }
 
-        if ($user->isPlatformTeam()) {
-            throw new HttpResponseException($this->fail(self::PLATFORM_MESSAGE, 403));
-        }
-
         return $user;
     }
 
     /**
      * Data akun untuk aplikasi: peran yang dimiliki, anak (peran murid), menu per peran, dan isi dropdown profil web
      * (kode referral, saldo, menu profil).
-     * Pemilik: grup menu aplikasi yang paketnya aktif. Pengajar: menu portal pengajar di branch yang paket Jadwal-nya aktif.
+     * Tim bizbos: semua menu sidebar web yang diizinkan role-nya (Superadmin, Tools, dst.). Pemilik: grup menu aplikasi yang paketnya aktif. Pengajar: menu portal pengajar di branch yang paket Jadwal-nya aktif.
      * Seperti di web, akun tanpa paket tetap bisa masuk sebagai pemilik: Beranda (ajakan buat branch / beli paket) & Akun,
      * menunya muncul sendiri begitu paket aktif. Akun yang hanya murid / pengajar tidak diberi peran pemilik.
      */
@@ -77,8 +70,9 @@ abstract class BaseController extends Controller
     {
         $students = $this->students($user);
         $teaching = $this->teachers($user)->isNotEmpty();
-        $owner = $user->isPlatformTeam() ? [] : self::ownerMenu($user);
-        $isOwner = ! $user->isPlatformTeam() && ($owner !== [] || UserBranch::where('user_id', $user->getKey())->exists()
+        $platform = $user->isPlatformTeam();
+        $owner = $platform ? [] : self::sidebarMenu($user, 'apps');
+        $isOwner = ! $platform && ($owner !== [] || UserBranch::where('user_id', $user->getKey())->exists()
             || (! $teaching && $students->isEmpty()));
 
         $referral = app(ReferralService::class)->codeFor($user);
@@ -90,23 +84,28 @@ abstract class BaseController extends Controller
             'profile_menu' => array_map(fn (array $item) => [...self::item($item[0], $item[1], $item[0]), 'icon' => $item[2]], ProfileMenu::items($user)),
             'deposit_path' => route('account.deposits.create', [], false),
             'roles' => array_values(array_filter([
+                $platform ? ['key' => 'platform', 'label' => 'Tim bizbos'] : null,
                 $isOwner ? ['key' => 'owner', 'label' => 'Pemilik / Admin'] : null,
                 $teaching ? ['key' => 'teacher', 'label' => 'Pengajar'] : null,
                 $students->isNotEmpty() ? ['key' => 'student', 'label' => 'Murid / Orang tua'] : null,
             ])),
             'students' => $students->map(fn ($student) => Murid::student($student))->values()->all(),
             'menus' => [
+                'platform' => $platform ? [self::dashboard(), ...self::sidebarMenu($user)] : [],
                 'owner' => $isOwner ? [self::dashboard(), ...$owner] : [],
                 'teacher' => $teaching ? self::teacherMenu() : [],
             ],
         ];
     }
 
-    /** Sidebar owner (Menu::visibleSections) sebagai daftar grup (tanpa Dashboard), submenu diratakan dengan nama submenunya. */
-    private static function ownerMenu(User $user): array
+    /**
+     * Sidebar web (Menu::visibleSections) sebagai daftar grup (tanpa Dashboard), submenu diratakan dengan nama submenunya.
+     * $section: hanya satu bagian sidebar (mis. "apps" untuk pemilik); null = semua bagian yang terlihat (tim bizbos).
+     */
+    private static function sidebarMenu(User $user, ?string $only = null): array
     {
         $groups = Menu::visibleSections($user)
-            ->filter(fn (array $section, string $key) => $key === 'apps')
+            ->filter(fn (array $section, string $key) => $only === null || $key === $only)
             ->flatMap(fn (array $section) => $section['groups']->map(fn (array $group, string $key) => [
                 'key' => $key,
                 'label' => $group['label'],

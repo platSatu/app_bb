@@ -77,7 +77,7 @@ it('murid/orang tua dan pengajar masuk lewat login yang sama dengan peran masing
         ->and($teacher['menus']['teacher'][1]['items'][0]['path'])->toBe(route('portal.teaching', [], false));
 });
 
-it('seperti di web, akun tanpa paket tetap bisa masuk sebagai pemilik dengan Beranda saja; tim platform & token murid lama ditolak', function () {
+it('seperti di web, akun tanpa paket tetap bisa masuk sebagai pemilik dengan Beranda saja; token murid lama ditolak', function () {
     $s = aapSetup();
 
     // Paket Jadwal & WhatsApp habis: pemilik tetap masuk, menunya tinggal Dashboard.
@@ -89,11 +89,6 @@ it('seperti di web, akun tanpa paket tetap bisa masuk sebagai pemilik dengan Ber
     // Akun baru tanpa branch, tanpa murid & pengajar: pemilik (belum berlangganan).
     $fresh = aapLogin($this, User::factory()->create());
     expect(collect($fresh['roles'])->pluck('key')->all())->toBe(['owner']);
-
-    $admin = User::factory()->create(['user_type' => User::TYPE_SUPERADMIN]);
-    $this->postJson('/api/v1/app/login', ['email' => $admin->email, 'password' => 'password'])
-        ->assertForbidden()->assertJsonPath('message', \App\Http\Controllers\Api\App\BaseController::PLATFORM_MESSAGE);
-    expect($admin->tokens()->count())->toBe(0);
 
     $this->postJson('/api/v1/app/login', ['email' => 'mom.natan@mail.test', 'password' => 'salah'])->assertStatus(422)->assertJsonPath('success', false);
 
@@ -208,4 +203,28 @@ it('masuk Google dari aplikasi: token dicek ke Google, akun dibuat / ditautkan d
     $claims = ['sub' => 'g-999', 'email' => 'siswa@gmail.com', 'email_verified' => true];
     $this->postJson('/api/v1/app/google', ['id_token' => 'y'])->assertStatus(409);
     expect($user->fresh()->google_id)->toBe('g-123');
+});
+
+it('tim bizbos masuk aplikasi dengan menu sidebar web sesuai izinnya, login 30 hari, dan bisa membuka halaman superadmin', function () {
+    $admin = User::factory()->create(['user_type' => User::TYPE_SUPERADMIN]);
+
+    $data = aapLogin($this, $admin);
+    $menu = collect($data['menus']['platform']);
+    expect(collect($data['roles'])->pluck('key')->all())->toBe(['platform'])
+        ->and($menu->first()['key'])->toBe('main')
+        ->and($menu->firstWhere('key', 'data-user')['items'][0]['path'])->toBe(route('superadmin.users.index', [], false))
+        ->and($data['menus']['owner'])->toBe([])
+        ->and(now()->diffInDays($admin->tokens()->sole()->expires_at))->toBeGreaterThan(29)->toBeLessThanOrEqual(30);
+
+    $users = route('superadmin.users.index', [], false);
+    $url = $this->withToken($data['token'])->postJson('/api/v1/app/web', ['path' => $users])->assertOk()->json('data.url');
+    $this->app['auth']->forgetGuards();
+    $this->get($url)->assertRedirect(url($users));
+    $this->assertAuthenticatedAs($admin, 'web');
+
+    // Staff platform tanpa izin menu apa pun: hanya Dashboard, sama seperti sidebar web-nya.
+    auth('web')->logout();
+    $this->app['auth']->forgetGuards();
+    $staff = aapLogin($this, User::factory()->create(['user_type' => User::TYPE_STAFF]));
+    expect(collect($staff['menus']['platform'])->pluck('key')->all())->toBe(['main']);
 });

@@ -8,8 +8,8 @@ use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
 
 /**
- * Masuk / keluar aplikasi bizbos dengan token Sanctum (berlaku 90 hari). Satu login untuk semua peran;
- * tim platform (superadmin/staff) ditolak dengan pesan jelas. Daftar & Google: RegisterController, GoogleController.
+ * Masuk / keluar aplikasi bizbos dengan token Sanctum (90 hari; tim bizbos 30 hari). Satu login untuk semua peran,
+ * termasuk tim bizbos (superadmin/staff platform). Daftar & Google: RegisterController, GoogleController.
  */
 class AuthController extends BaseController
 {
