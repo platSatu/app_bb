@@ -25,15 +25,24 @@
         }
     </style>
     @php
-        // Dibuka dari aplikasi Android bizbos (WebView menambahkan "bizbosApp" di user agent):
-        // header, sidebar, judul halaman & footer web disembunyikan karena aplikasi sudah punya navigasinya sendiri.
+        // Dibuka dari aplikasi Android bizbos (WebView menambahkan "bizbosApp" di user agent): header & menu burger tetap
+        // dipakai (aplikasi hanya punya tab Beranda & Profil), tampilannya dibuat lebih ringkas seperti aplikasi.
+        // Keluar disembunyikan dari dropdown akun karena keluar dari aplikasi lewat tab Profil.
         $inApp = str_contains((string) request()->userAgent(), 'bizbosApp');
     @endphp
     @if ($inApp)
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
         <style>
-            body.in-app .app-header, body.in-app .pe-app-sidebar, body.in-app .sidebar-backdrop, body.in-app .main-breadcrumb,
-            body.in-app .footer, body.in-app .progress-wrap { display: none !important; }
-            body.in-app .app-wrapper { margin-inline-start: 0; padding-top: 1rem; min-height: 100vh; }
+            body.in-app, body.in-app h1, body.in-app h2, body.in-app h3, body.in-app h4, body.in-app h5, body.in-app h6,
+            body.in-app .btn, body.in-app .form-control, body.in-app .form-select, body.in-app .pe-nav-content { font-family: 'Poppins', sans-serif; }
+            body.in-app .app-header { margin-inline: 0 !important; border: 0; border-bottom: 1px solid var(--pe-border-color); border-radius: 0; box-shadow: none; }
+            body.in-app .main-breadcrumb { margin: .5rem 0 1rem !important; }
+            body.in-app .main-breadcrumb .flex-shrink-0, body.in-app .footer, body.in-app .progress-wrap,
+            body.in-app .profile-item:has(form[action$="/logout"]) { display: none !important; }
+            body.in-app .card { border-radius: 16px; box-shadow: none; }
+            body.in-app .btn, body.in-app .form-control, body.in-app .form-select { min-height: 44px; border-radius: 12px; }
+            body.in-app .table-responsive, body.in-app .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
         </style>
     @endif
     @stack('styles')

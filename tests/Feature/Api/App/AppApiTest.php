@@ -142,11 +142,11 @@ it('halaman Akun aplikasi berisi isi dropdown profil web: referral, saldo, dan m
         ->assertSeeInOrder(['My Account', 'Beli Paket', 'Redeem Voucher', 'History', 'Settings', 'Panduan &amp; Tutorial'], false);
 });
 
-it('halaman web yang dibuka dari aplikasi tampil tanpa header & sidebar web, di browser biasa tetap seperti biasa', function () {
+it('halaman web yang dibuka dari aplikasi memakai tampilan khusus aplikasi (header & menu tetap ada), di browser biasa tetap seperti biasa', function () {
     $s = aapSetup();
 
     $this->actingAs($s['owner'])->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 15) bizbosApp')->get('/dashboard')
-        ->assertOk()->assertSee('<body class="in-app">', false);
+        ->assertOk()->assertSee('<body class="in-app">', false)->assertSee('pe-app-sidebar', false)->assertSee('My Account');
     $this->actingAs($s['owner'])->withHeader('User-Agent', 'Mozilla/5.0 (Linux; Android 15) Chrome/140')->get('/dashboard')
         ->assertOk()->assertDontSee('in-app', false);
 });
