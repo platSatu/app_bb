@@ -260,6 +260,21 @@ class PlanLimits
             ->all();
     }
 
+    /**
+     * Batas $incoming lebih ketat dari $current di salah satu key: angkanya lebih kecil, atau $current tanpa batas
+     * (key tidak ada) sedangkan $incoming membatasi. Dipakai SubscriptionService untuk menolak turun paket.
+     */
+    public static function stricter(array $current, array $incoming): bool
+    {
+        foreach ($incoming as $key => $max) {
+            if (! array_key_exists($key, $current) || (int) $max < (int) $current[$key]) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Diperpanjang sebelum habis: ambil yang lebih longgar (key yang tidak dibatasi salah satu paket = tanpa batas). */
     public static function looser(array $current, array $incoming): array
     {

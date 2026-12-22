@@ -88,6 +88,8 @@ class PackageController extends Controller implements HasMiddleware
             'ends' => BranchSubscription::whereIn('branch_id', $branches->modelKeys())->whereIn('app_key', $model->apps)->get()
                 ->groupBy('branch_id')->map(fn ($rows) => $rows->mapWithKeys(fn ($s) => [$s->app_key => $s->ends_at->toIso8601String()])),
             'balance' => (int) $request->user()->wallet?->balance,
+            // Branch yang sedang memakai paket lebih besar: tombol Aktifkan ditahan dengan alasannya (dicek ulang saat beli).
+            'blocked' => $branches->mapWithKeys(fn ($branch) => [$branch->id => $this->subscriptions->downgradeReason($model, $branch->id)])->filter(),
         ]);
     }
 

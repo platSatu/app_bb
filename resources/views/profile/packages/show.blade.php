@@ -91,6 +91,8 @@
                             </select>
                             @error('branch_id') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             <div class="small text-muted mt-2" id="ends-preview"></div>
+                            {{-- Turun paket selama paket lebih besar masih aktif (SubscriptionService::downgradeReason). --}}
+                            <div class="alert alert-warning small mt-2 mb-0 d-none" id="downgrade-note"></div>
                         </div>
 
                         <div class="border-top pt-3 mt-auto">
@@ -127,6 +129,8 @@
             var ends = @json($ends);
             var apps = @json(collect($package->apps)->mapWithKeys(fn ($k) => [$k => Apps::label($k)]));
             var days = {{ (int) $package->duration }}; // 0 = selamanya
+            var blocked = @json($blocked);
+            var submit = form.querySelector('button[type=submit]');
             var fmt = function (d) { return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); };
 
             // Pratinjau masa aktif: bertumpuk dari tanggal berakhir lama kalau masih aktif.
@@ -140,6 +144,12 @@
                     var next = new Date(base.getTime() + days * 86400000);
                     return '<div><i class="ri-calendar-check-line"></i> ' + apps[key] + ' aktif s/d <strong>' + fmt(next) + '</strong>' + (current[key] && new Date(current[key]) > new Date() ? ' (diperpanjang)' : '') + '</div>';
                 }).join('');
+
+                var reason = activate && form.branch_id ? blocked[form.branch_id.value] : null;
+                var note = document.getElementById('downgrade-note');
+                note.textContent = reason || '';
+                note.classList.toggle('d-none', !reason);
+                if (submit) submit.disabled = !!reason;
             };
 
             form.querySelectorAll('input[name=mode]').forEach(function (r) { r.addEventListener('change', refresh); });

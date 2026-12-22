@@ -113,6 +113,8 @@ class SubscriptionService
     public function redeem(Voucher $voucher, UserBranch $branch, User $actor, string $source = SubscriptionHistory::SOURCE_VOUCHER): void
     {
         DB::transaction(function () use ($voucher, $branch, $actor, $source) {
+            // Kunci branch dulu (urutan kunci sama dengan extend()) supaya cek turun paket & perpanjangan tidak balapan.
+            UserBranch::whereKey($branch->getKey())->lockForUpdate()->firstOrFail();
             $locked = Voucher::with('package')->whereKey($voucher->getKey())->lockForUpdate()->firstOrFail();
 
             if ($locked->redeemed_at) {
@@ -131,6 +133,10 @@ class SubscriptionService
 
             if ($package->is_trial && $locked->user_id !== $actor->getKey()) {
                 throw new RuntimeException('Voucher trial hanya bisa dipakai oleh pemiliknya.');
+            }
+
+            if ($reason = $this->downgradeReason($package, $branch->getKey())) {
+                throw new RuntimeException($reason);
             }
 
             $locked->forceFill(['redeemed_by' => $actor->getKey(), 'redeemed_at' => now()])->save();
@@ -199,6 +205,47 @@ class SubscriptionService
 
             return $subscription;
         });
+    }
+
+    /**
+     * Turun paket ditolak selama paket yang lebih besar masih aktif. Tanpa ini, perpanjangan sebelum habis memakai batas
+     * yang lebih longgar (extend()), jadi paket murah bisa memperpanjang kuota paket mahal terus-menerus.
+     * Boleh: naik paket, paket dengan batas sama, dan perpanjang paket sekategori (mis. Starter Bulanan -> Starter
+     * 12 Bulan, termasuk setelah superadmin mengubah batasnya). Langganan lama tanpa batas tercatat dan layanan gratis
+     * selamanya (Pages/Event) tidak dihitung. Dipakai redeem() (beli langsung & voucher) dan pratinjau halaman beli.
+     *
+     * @return string|null alasan penolakan, null = boleh
+     */
+    public function downgradeReason(Package $package, string $branchId): ?string
+    {
+        $active = BranchSubscription::where('branch_id', $branchId)->whereIn('app_key', $package->apps ?? [])->where('ends_at', '>', now())->get();
+
+        foreach ($active as $subscription) {
+            if ($subscription->limits === null || $subscription->isForever()
+                || ! PlanLimits::stricter($subscription->limits, $package->limitsFor($subscription->app_key))
+                || $this->sameTier($subscription, $package)) {
+                continue;
+            }
+
+            return "Paket {$subscription->appLabel()} di branch ini masih aktif sampai {$subscription->ends_at->translatedFormat('d M Y')} "
+                ."dengan kuota yang lebih besar dari paket {$package->name}. Paket yang lebih kecil baru bisa diaktifkan setelah masa aktifnya habis. "
+                .'Untuk memperpanjang, pilih paket yang sama atau lebih besar.';
+        }
+
+        return null;
+    }
+
+    /** Paket terakhir yang mengisi layanan ini satu kategori dengan $package (beda durasi saja). Trial tidak termasuk. */
+    private function sameTier(BranchSubscription $subscription, Package $package): bool
+    {
+        if ($package->is_trial) {
+            return false;
+        }
+
+        $last = SubscriptionHistory::where('branch_id', $subscription->branch_id)->where('app_key', $subscription->app_key)
+            ->whereNotNull('package_id')->latest('created_at')->value('package_id');
+
+        return $last !== null && Package::whereKey($last)->value('category_application_id') === $package->category_application_id;
     }
 
     public function hasUsedTrial(User $user): bool
