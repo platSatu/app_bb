@@ -95,7 +95,6 @@
             <button type="button" class="btn btn-link position-absolute end-0 top-0 text-decoration-none text-muted toggle-password"
                 data-target="password_confirmation" aria-label="Tampilkan password"><i class="ri-eye-off-line align-middle"></i></button>
         </div>
-        <div class="form-text text-danger d-none" id="password-mismatch">Password belum sama.</div>
     </div>
 </div>
 
@@ -104,7 +103,7 @@
     <button type="submit" class="btn btn-primary">Simpan</button>
 </div>
 
-{{-- Ikon mata: tampilkan/sembunyikan password (pola sama dengan halaman Akun Saya), plus tanda kalau ulangan belum sama. --}}
+{{-- Ikon mata: tampilkan/sembunyikan password (pola sama dengan halaman Akun Saya). Tanda password sama ada di auth.partials.password-rules. --}}
 <script>
     document.querySelectorAll('.toggle-password').forEach(function (button) {
         button.addEventListener('click', function () {
@@ -116,10 +115,4 @@
             icon.classList.toggle('ri-eye-off-line', !show);
         });
     });
-    (function () {
-        var pass = document.getElementById('password'), again = document.getElementById('password_confirmation'), note = document.getElementById('password-mismatch');
-        var check = function () { note.classList.toggle('d-none', again.value === '' || again.value === pass.value); };
-        pass.addEventListener('input', check);
-        again.addEventListener('input', check);
-    })();
 </script>
