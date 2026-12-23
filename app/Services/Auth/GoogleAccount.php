@@ -59,12 +59,19 @@ class GoogleAccount
             }
 
             $fill = ['google_id' => $googleId];
-            // Belum pernah verifikasi email: Google membuktikan pemiliknya, jadi password lama
-            // (bisa saja dibuat orang lain yang mendaftar duluan) diganti dan sesi lama diputus.
-            if (! $user->email_verified_at) {
-                $fill += ['email_verified_at' => now(), 'password' => Str::random(40), 'remember_token' => Str::random(60)];
+            // Belum pernah verifikasi email: Google membuktikan pemiliknya. Akun ini bisa saja dibuat orang lain yang
+            // mendaftar duluan memakai email korban, jadi semua jejaknya dilepas: password diganti, nomor WhatsApp-nya
+            // dikosongkan (pemilik asli memverifikasi nomornya sendiri lewat OTP), dan semua sesi web & token aplikasi
+            // diputus. Akun yang emailnya sudah terverifikasi (termasuk superadmin) tidak tersentuh.
+            $claimed = ! $user->email_verified_at;
+            if ($claimed) {
+                $fill += ['email_verified_at' => now(), 'password' => Str::random(40), 'handphone' => null, 'phone_verified_at' => null];
             }
             $user->forceFill($fill)->save();
+
+            if ($claimed) {
+                $user->logoutEverywhere();
+            }
 
             return $user;
         });

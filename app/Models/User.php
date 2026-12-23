@@ -254,12 +254,15 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Keluarkan dari semua perangkat: cookie "remember me" tidak berlaku lagi
-     * dan sesi yang tersimpan (driver database) dihapus.
+     * Keluarkan dari semua perangkat: cookie "remember me" tidak berlaku lagi, sesi yang tersimpan (driver database)
+     * dihapus, dan token aplikasi Android (Sanctum: aplikasi bizbos & API murid) dicabut. Dipakai saat ganti/reset
+     * password, akun dinonaktifkan, dan akun belum terverifikasi diambil alih pemilik emailnya (GoogleAccount).
+     * Koneksi WhatsApp, API key Invoice/WA, dan webhook tidak ikut, karena tidak memakai token ini.
      */
     public function logoutEverywhere(?string $exceptSessionId = null): void
     {
         $this->forceFill(['remember_token' => Str::random(60)])->save();
+        $this->tokens()->delete();
 
         if (config('session.driver') === 'database') {
             DB::connection(config('session.connection'))
