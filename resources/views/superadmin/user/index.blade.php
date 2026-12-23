@@ -62,6 +62,7 @@
                             <th>Nama</th>
                             <th>Email</th>
                             <th>WhatsApp</th>
+                            <th>Terdaftar</th>
                             <th>Tipe</th>
                             <th>Status</th>
                             <th class="text-end">Aksi</th>
@@ -73,6 +74,10 @@
                                 <td class="fw-semibold">{{ $user->name }}</td>
                                 <td>{{ $user->email }}</td>
                                 <td>{{ $user->handphone ? '+'.$user->handphone : '-' }}</td>
+                                <td class="text-nowrap">
+                                    {{ $user->created_at?->translatedFormat('d M Y H:i') ?? '-' }}
+                                    @if ($user->created_at)<div class="text-muted fs-12">{{ $user->created_at->diffForHumans() }}</div>@endif
+                                </td>
                                 <td>
                                     <span class="badge {{ $user->isPlatformTeam() ? 'bg-warning-subtle text-warning' : 'bg-secondary-subtle text-secondary' }}">
                                         {{ $user->isStaff() ? 'Staff' : (\App\Models\User::TYPE_LABELS[$user->user_type] ?? $user->user_type) }}
@@ -102,7 +107,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="text-center text-muted py-4">
+                                <td colspan="7" class="text-center text-muted py-4">
                                     {{ request('search') ? 'Tidak ada user yang cocok dengan pencarian ini.' : 'Belum ada user.' }}
                                 </td>
                             </tr>
