@@ -10,4 +10,7 @@
     @error($name)
         <div class="invalid-feedback d-block">{{ $message }}</div>
     @enderror
+    @if (! empty($rules))
+        @include('auth.partials.password-rules', ['for' => $name])
+    @endif
 </div>

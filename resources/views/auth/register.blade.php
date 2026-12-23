@@ -52,7 +52,7 @@
             @enderror
         </div>
 
-        @include('auth.partials.password-input', ['name' => 'password', 'placeholder' => 'Password', 'autocomplete' => 'new-password'])
+        @include('auth.partials.password-input', ['name' => 'password', 'placeholder' => 'Password', 'autocomplete' => 'new-password', 'rules' => true])
         @include('auth.partials.password-input', ['name' => 'password_confirmation', 'placeholder' => 'Ulangi password', 'autocomplete' => 'new-password'])
 
         {{-- Checkbox terkunci sampai Syarat & Ketentuan dibuka (popup); menutup popup = sudah dibaca, otomatis tercentang. --}}

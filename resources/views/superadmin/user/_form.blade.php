@@ -84,6 +84,7 @@
             <div class="form-text">Kosongkan kalau password tidak diganti.</div>
         @endif
         @error('password') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+        @include('auth.partials.password-rules', ['for' => 'password'])
     </div>
 
     <div class="col-md-6">

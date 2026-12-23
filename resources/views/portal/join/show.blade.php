@@ -82,7 +82,7 @@
                     <div class="form-text">Nomor WhatsApp aktif, untuk info jadwal dari admin.</div>
                     @error('handphone') <div class="text-danger fs-13 mt-1">{{ $message }}</div> @enderror
                 </div>
-                @include('auth.partials.password-input', ['name' => 'password', 'placeholder' => 'Buat password', 'autocomplete' => 'new-password'])
+                @include('auth.partials.password-input', ['name' => 'password', 'placeholder' => 'Buat password', 'autocomplete' => 'new-password', 'rules' => true])
                 @include('auth.partials.password-input', ['name' => 'password_confirmation', 'placeholder' => 'Ulangi password', 'autocomplete' => 'new-password'])
                 @include('auth.partials.turnstile')
             @endunless

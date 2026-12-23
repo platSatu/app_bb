@@ -68,6 +68,7 @@
                             <div class="mb-3">
                                 <input type="password" name="{{ $field }}" class="form-control {{ $errors->updatePassword->has($field) ? 'is-invalid' : '' }}" placeholder="{{ $label }}" autocomplete="{{ $field === 'current_password' ? 'current-password' : 'new-password' }}" required>
                                 @foreach ($errors->updatePassword->get($field) as $message) <div class="invalid-feedback">{{ $message }}</div> @endforeach
+                                @if ($field === 'password') @include('auth.partials.password-rules', ['for' => 'password']) @endif
                             </div>
                         @endforeach
                         <button type="submit" class="btn btn-outline-primary">Ganti Password</button>

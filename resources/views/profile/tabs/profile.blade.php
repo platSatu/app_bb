@@ -68,6 +68,9 @@
                             @if ($errors->updatePassword->has($field))
                                 <div class="invalid-feedback d-block">{{ $errors->updatePassword->first($field) }}</div>
                             @endif
+                            @if ($field === 'password')
+                                @include('auth.partials.password-rules', ['for' => 'password'])
+                            @endif
                         </div>
                     @endforeach
 

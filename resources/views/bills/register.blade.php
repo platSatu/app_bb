@@ -58,7 +58,7 @@
                     </div>
                     @error('handphone') <div class="text-danger fs-13 mt-1">{{ $message }}</div> @enderror
                 </div>
-                @include('auth.partials.password-input', ['name' => 'password', 'placeholder' => 'Buat password', 'autocomplete' => 'new-password'])
+                @include('auth.partials.password-input', ['name' => 'password', 'placeholder' => 'Buat password', 'autocomplete' => 'new-password', 'rules' => true])
                 @include('auth.partials.password-input', ['name' => 'password_confirmation', 'placeholder' => 'Ulangi password', 'autocomplete' => 'new-password'])
                 <div class="form-check mb-3">
                     <input class="form-check-input @error('terms') is-invalid @enderror" type="checkbox" id="terms" name="terms" value="1" required @checked(old('terms'))>

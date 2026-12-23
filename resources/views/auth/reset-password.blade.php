@@ -21,7 +21,7 @@
             @enderror
         </div>
 
-        @include('auth.partials.password-input', ['name' => 'password', 'placeholder' => 'Password baru', 'autocomplete' => 'new-password'])
+        @include('auth.partials.password-input', ['name' => 'password', 'placeholder' => 'Password baru', 'autocomplete' => 'new-password', 'rules' => true])
         @include('auth.partials.password-input', ['name' => 'password_confirmation', 'placeholder' => 'Ulangi password baru', 'autocomplete' => 'new-password'])
 
         <button type="submit" class="btn btn-primary w-100">Simpan password</button>

@@ -9,6 +9,7 @@ use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -24,6 +25,10 @@ class AppServiceProvider extends ServiceProvider
     {
         Paginator::useBootstrapFive();
         Carbon::setLocale(config('app.locale'));
+
+        // Aturan password baru (daftar, reset, ganti password, gabung portal, daftar tagihan, form user superadmin).
+        // Ceklis di form (auth.partials.password-rules) harus sama dengan aturan ini. Password lama tetap bisa login.
+        Password::defaults(fn () => Password::min(8)->mixedCase()->numbers());
 
         // Riwayat semua email (superadmin > Riwayat Email).
         Event::subscribe(\App\Support\EmailLogRecorder::class);
