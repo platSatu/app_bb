@@ -58,7 +58,9 @@ it('menghitung potongan QRIS hanya untuk kode QRIS dan dibulatkan ke atas', func
         ->and($gateway->qrisFeeFor('SP', 1))->toBe(1)
         ->and($gateway->qrisFeeFor('BC', 100000))->toBe(0)
         ->and($gateway->qrisFeeFor('OV', 100000))->toBe(0)
-        ->and($gateway->qrisFeeFor(null, 100000))->toBe(0);
+        // Kode kosong / belum dikenal dianggap fee-nya ditanggung bizbos (pengaman), jadi tetap dipotong.
+        ->and($gateway->qrisFeeFor(null, 100000))->toBe(700)
+        ->and($gateway->qrisFeeFor('XX', 100000))->toBe(700);
 
     $gateway->forceFill(['qris_fee_percent' => 0])->save();
     expect($gateway->fresh()->qrisFeeFor('SP', 100000))->toBe(0);
@@ -80,7 +82,7 @@ it('top up dibayar QRIS: saldo masuk dikurangi 0,7% dan potongannya tercatat, ca
     expect($deposit->fresh()->status)->toBe(Deposit::STATUS_SUCCESS)
         ->and($trx->amount)->toBe(99300)
         ->and((int) $trx->method_fee)->toBe(700)
-        ->and($trx->description)->toContain('potongan QRIS 0,7% Rp 700')
+        ->and($trx->description)->toContain('potongan payment gateway Rp 700')
         ->and((int) $user->fresh()->wallet->balance)->toBe(99300)
         ->and(PaymentCallback::where('merchant_order_id', $deposit->reference_number)->pluck('result')->sort()->values()->all())->toBe(['already_processed', 'credited']);
 });
