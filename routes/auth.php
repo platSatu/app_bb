@@ -34,11 +34,14 @@ Route::prefix('auth')->middleware('guest')->group(function () {
         ->name('password.store');
 });
 
+// Link verifikasi email boleh dibuka tanpa login (dari aplikasi Android terbuka di browser HP). Keamanannya dari
+// link bertanda tangan + hash email; lihat VerifyEmailController.
+Route::get('auth/verify-email/{id}/{hash}', VerifyEmailController::class)
+    ->middleware(['signed', 'throttle:6,1'])
+    ->name('verification.verify');
+
 Route::prefix('auth')->middleware('auth')->group(function () {
     Route::get('verify-email', EmailVerificationPromptController::class)->name('verification.notice');
-    Route::get('verify-email/{id}/{hash}', VerifyEmailController::class)
-        ->middleware(['signed', 'throttle:6,1'])
-        ->name('verification.verify');
     Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
         ->middleware('throttle:6,1')
         ->name('verification.send');
