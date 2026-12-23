@@ -43,6 +43,13 @@ class User extends Authenticatable implements MustVerifyEmail
 
     private ?array $portalRolesCache = null;
 
+    /**
+     * Diisi true hanya oleh pendaftaran mandiri (Auth\Registration & Auth\GoogleAccount) sebelum disimpan:
+     * akun itu wajib verifikasi nomor WhatsApp lewat OTP. Akun yang dibuat dari dalam (superadmin, customer,
+     * portal, tiket) langsung dianggap terverifikasi. Bukan kolom database.
+     */
+    public bool $mustVerifyPhone = false;
+
     public const INACTIVE_MESSAGE = 'Akun Anda sedang tidak aktif. Silakan hubungi admin kami.';
 
     /**
@@ -78,6 +85,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'phone_verified_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
         ];
@@ -96,6 +104,21 @@ class User extends Authenticatable implements MustVerifyEmail
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
         $this->notify(new \App\Notifications\QueuedResetPassword($token));
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $user) {
+            if (! $user->mustVerifyPhone) {
+                $user->phone_verified_at ??= now();
+            }
+        });
+    }
+
+    /** Nomor WhatsApp belum diverifikasi lewat OTP (lihat RequireVerifiedPhone). */
+    public function needsPhoneVerification(): bool
+    {
+        return $this->phone_verified_at === null;
     }
 
     public function isActive(): bool

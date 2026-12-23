@@ -42,16 +42,19 @@ class Registration
         ];
     }
 
-    /** Buat akun dari data yang sudah divalidasi, catat S&K yang disetujui & kode referral, lalu kirim email verifikasi. */
+    /** Buat akun dari data yang sudah divalidasi, catat S&K yang disetujui & kode referral, lalu kirim email verifikasi (nomor WhatsApp diverifikasi setelahnya lewat OTP). */
     public function create(array $data, ?string $referralCode): User
     {
         $user = DB::transaction(function () use ($data, $referralCode) {
-            $user = User::create([
+            $user = new User([
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'handphone' => $data['handphone'],
                 'password' => Hash::make($data['password']),
             ]);
+            // Nomor WhatsApp wajib dibuktikan lewat OTP setelah email terverifikasi (RequireVerifiedPhone).
+            $user->mustVerifyPhone = true;
+            $user->save();
             $user->forceFill(['terms_accepted_at' => now(), 'terms_id' => WebTermCondition::current()?->getKey()])->save();
 
             $this->referrals->recordSignup($user, $referralCode);

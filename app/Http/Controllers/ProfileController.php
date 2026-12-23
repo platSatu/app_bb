@@ -16,8 +16,16 @@ class ProfileController extends Controller
 
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->update($request->safe()->only(['name', 'handphone']));
+        $user = $request->user()->fill($request->safe()->only(['name', 'handphone']));
+        // Ganti nomor WhatsApp = harus dibuktikan lagi lewat OTP ke nomor baru (RequireVerifiedPhone).
+        $changedPhone = $user->isDirty('handphone');
+        if ($changedPhone) {
+            $user->phone_verified_at = null;
+        }
+        $user->save();
 
-        return redirect()->route('profile.edit')->with('success', 'Profil Anda berhasil diperbarui.');
+        return $changedPhone
+            ? redirect()->route('phone.verify')
+            : redirect()->route('profile.edit')->with('success', 'Profil Anda berhasil diperbarui.');
     }
 }

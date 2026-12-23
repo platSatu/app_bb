@@ -38,11 +38,14 @@ class GoogleAccount
 
             if (! $user) {
                 $isNew = true;
-                $user = User::create([
+                $user = new User([
                     'name' => Str::limit($name ?: Str::before($email, '@'), 255, ''),
                     'email' => $email,
                     'password' => Str::random(40),
                 ]);
+                // Email dijamin Google; nomor WhatsApp tetap wajib dibuktikan lewat OTP (RequireVerifiedPhone).
+                $user->mustVerifyPhone = true;
+                $user->save();
                 // Daftar lewat Google = menyetujui S&K (tertulis di bawah tombol Google).
                 $user->forceFill(['google_id' => $googleId, 'status' => User::STATUS_ACTIVE, 'email_verified_at' => now(), 'terms_accepted_at' => now(), 'terms_id' => WebTermCondition::current()?->getKey()])->save();
                 $this->referrals->recordSignup($user, $referralCode);

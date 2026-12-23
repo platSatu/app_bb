@@ -63,6 +63,11 @@ class GoogleController extends Controller
             $request->session()->put('meta_pixel_event', 'CompleteRegistration');
         }
 
+        // Pendaftar baru: isi & verifikasi nomor WhatsApp lewat OTP dulu sebelum masuk dashboard.
+        if ($user->needsPhoneVerification()) {
+            return redirect()->route('phone.verify');
+        }
+
         if (! $user->handphone) {
             return redirect()->route('profile.edit')->with('warning', $isNew
                 ? 'Akun Anda sudah dibuat. Lengkapi nomor WhatsApp dulu ya supaya notifikasi penting bisa kami kirim.'

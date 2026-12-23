@@ -14,6 +14,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->appendToGroup('web', \App\Http\Middleware\EnsureUserIsActive::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\RequireVerifiedEmail::class);
+        // Pendaftar baru: setelah email, nomor WhatsApp juga wajib diverifikasi lewat OTP.
+        $middleware->appendToGroup('web', \App\Http\Middleware\RequireVerifiedPhone::class);
         // Header keamanan (anti-clickjacking, nosniff, referrer) untuk semua halaman web; /page/* tetap boleh di-embed.
         $middleware->appendToGroup('web', \App\Http\Middleware\SecurityHeaders::class);
         // Riwayat aktivitas pengguna yang login (Settings > Aktivitas & Pengunjung).
