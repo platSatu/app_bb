@@ -94,6 +94,8 @@ class SiteAssistant
     /**
      * Tanpa AI: obrolan ringan (sapaan, terima kasih, minta bicara dengan tim) dijawab langsung; selain itu
      * FAQ yang paling cocok (kata di judul FAQ bernilai 2, di isi bernilai 1, minimal 2), dibungkus sapaan bernama.
+     * Kalau nilainya sama, FAQ dengan lebih banyak kata yang cocok utuh menang ("daftar" lebih pas ke FAQ
+     * "cara daftar" daripada ke FAQ yang hanya memuat "mendaftar" / "pendaftaran").
      */
     private function answer(string $message, ?string $name): string
     {
@@ -122,9 +124,15 @@ class SiteAssistant
                 $title = $this->normalize($faq->name);
                 $body = $this->normalize($this->plain($faq->descriptions));
 
-                return [$faq, $words->sum(fn ($w) => (str_contains($title, $w) ? 2 : 0) + (str_contains($body, $w) ? 1 : 0))];
+                $whole = " {$title} {$body} ";
+
+                return [
+                    $faq,
+                    $words->sum(fn ($w) => (str_contains($title, $w) ? 2 : 0) + (str_contains($body, $w) ? 1 : 0)),
+                    $words->filter(fn ($w) => str_contains($whole, " {$w} "))->count(),
+                ];
             })
-            ->sortByDesc(1)->first();
+            ->sortByDesc(fn ($row) => [$row[1], $row[2]])->first();
 
         if (! $best || $best[1] < 2) {
             return "Maaf {$kak}, saya belum menemukan jawaban yang pas untuk pertanyaan itu. Biar tim kami yang bantu langsung lewat WhatsApp ya, klik tombol hijau di bawah 🙏";

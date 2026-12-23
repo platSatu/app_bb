@@ -29,6 +29,8 @@ it('menjawab lewat AI kalau dinyalakan superadmin, dengan pengetahuan dari konte
 });
 
 it('tanpa AI menjawab dari FAQ dengan sapaan bernama, paham bahasa chat, dan mengarahkan ke WhatsApp kalau tidak tahu', function () {
+    // FAQ bawaan dari migrasi (FAQ beranda) dikosongkan supaya jawaban hanya dari FAQ tes ini.
+    WebFaq::query()->delete();
     (new WebFaq())->forceFill(['name' => 'Bagaimana cara daftar?', 'descriptions' => 'Klik Daftar lalu isi email.', 'status' => 'active'])->save();
     (new WebFaq())->forceFill(['name' => 'Berapa harga paket?', 'descriptions' => 'Mulai Rp429.000 untuk 6 bulan.', 'status' => 'active'])->save();
     // AI tersedia tapi live chat tidak memakai AI (default): tidak ada panggilan ke AI.
@@ -91,4 +93,13 @@ it('superadmin mengatur live chat: catatan masuk ke AI, tidak bocor ke API publi
 
     $this->actingAs($admin)->put(route('superadmin.web.live-chat.update'), ['chat_enabled' => '0']);
     chat(['message' => 'halo'])->assertForbidden();
+});
+
+it('tanpa AI, kata yang cocok utuh menang saat nilainya sama: "daftar" ke FAQ cara daftar, bukan FAQ pendaftaran murid', function () {
+    WebFaq::query()->delete();
+    (new WebFaq())->forceFill(['name' => 'Bagaimana calon murid mendaftar secara online?', 'descriptions' => 'Bagikan link pendaftaran.', 'status' => 'active', 'sort_order' => 1])->save();
+    (new WebFaq())->forceFill(['name' => 'Bagaimana cara daftar?', 'descriptions' => 'Klik Daftar lalu isi email.', 'status' => 'active', 'sort_order' => 2])->save();
+
+    chat(['message' => 'cara daftarnya gimana kak'])->assertOk()
+        ->assertJsonPath('data.reply', fn ($r) => str_contains($r, 'Klik Daftar lalu isi email.'));
 });
