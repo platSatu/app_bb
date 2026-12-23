@@ -1,7 +1,7 @@
 @extends('layouts.auth')
 
 @section('title', 'Verifikasi WhatsApp')
-@section('image', 'login.jpg')
+@section('image', 'login_new.jpg')
 
 @php
     // Nomor disamarkan di layar (mis. +62 812****7890); kodenya sendiri tidak pernah ditampilkan.

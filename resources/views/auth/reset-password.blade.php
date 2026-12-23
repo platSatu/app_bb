@@ -1,7 +1,7 @@
 @extends('layouts.auth')
 
 @section('title', 'Buat Password Baru')
-@section('image', 'login.jpg')
+@section('image', 'login_new.jpg')
 
 @section('content')
     <div class="mb-6">
